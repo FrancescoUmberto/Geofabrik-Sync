@@ -1,0 +1,23 @@
+data_dir: data/<region>       # relative to this config file
+extracts:                     # Geofabrik paths, e.g. europe/italy or europe/italy/centro
+  - <continent>/<country>
+  # - <continent>/<country>/<subregion>
+
+update:
+  frequency: daily            # daily | weekly; drives the systemd timer
+  replication_dir: replication  # local diff mirror (state.txt + 000/000/xxx.osc.gz), under data_dir
+
+recovery:
+  full_download_on_corruption: true  # re-download the PBF if it is unreadable
+  max_lag_days: 30            # further behind than this: full download instead of diffs
+
+history:
+  enabled: false
+  mode: history_file          # history_file (preferred) | diff_snapshots
+
+overpass:
+  enabled: false
+  image: wiktorn/overpass-api
+  extract: <continent>/<country>  # must be one of `extracts`; Overpass loads a single extract
+  convert_pbf: true           # convert PBF before loading, via OVERPASS_PLANET_PREPROCESS
+  use_local_diffs: true       # point OVERPASS_DIFF_URL at the local replication mirror
