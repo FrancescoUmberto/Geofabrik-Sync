@@ -27,19 +27,48 @@ def atomic_write(path: Path, chunks: Iterable[bytes]) -> None:
         Path(tmp).unlink(missing_ok=True)
         raise
 
-def build_state_url(region: str, country: str) -> str:
+
+def normalize_extract(extract: str) -> str:
     """
-    Construct the URL for the state.txt file based on the region, country, and zone.
+    Strip leading/trailing slashes from an extract path.
 
-    :param region: The region name (e.g., "europe").
-    :param country: The country name (e.g., "germany").
-    :param zone: The zone name (e.g., "north").
+    :raises ValueError: if the path is empty or has empty segments.
+    """
+    parts = extract.strip("/").split("/")
+    if any(not part for part in parts):
+        raise ValueError(f"Invalid extract path: {extract!r}")
+    return "/".join(parts)
 
-    :type region: str
-    :type country: str
-    :type zone: str
 
-    :return: The constructed URL for the state.txt file.
+def updates_url(extract: str) -> str:
+    """
+    Return the URL of the ``updates`` folder for an extract.
+
+    ::param extract: normalized extract path, i.e. ``Context.extract``.
+    :return: The URL of the ``updates`` folder.
     :rtype: str
     """
-    return f"{BASE_URL}/{region}/{country}/updates/state.txt"
+    return f"{BASE_URL}/{extract}/updates"
+
+
+def state_url(extract: str) -> str:
+    """
+    Return the URL of the ``state.txt`` file for an extract.
+
+    ::param extract: normalized extract path, i.e. ``Context.extract``.
+    :return: The URL of the ``state.txt`` file.
+    :rtype: str
+    """
+    return f"{updates_url(extract)}/state.txt"
+
+
+def download_url(extract: str) -> str:
+    """
+    Return the URL of the ``{zone}-latest.osm.pbf`` file for an extract.
+
+    ::param extract: normalized extract path, i.e. ``Context.extract``.
+    :return: The URL of the PBF file.
+    :rtype: str
+    """
+    zone = extract.split("/")[-1]
+    return f"{BASE_URL}/{extract}/{zone}-latest.osm.pbf"

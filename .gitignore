@@ -7,8 +7,9 @@ wheels/
 *.egg-info
 
 CLAUDE.md
-data/*
+data/
 configs/italy.yaml
 
 # Virtual environments
 .venv
+.DS_Store

@@ -5,7 +5,7 @@ from pathlib import Path
 from osmium.replication.utils import get_replication_header
 
 from .log import Logger
-from .shared import atomic_write
+from .shared import atomic_write, normalize_extract
 
 log = Logger(__name__)
 
@@ -104,12 +104,10 @@ class Context:
         :param data_dir: Folder holding the extract's files:
             ``{zone}-latest.osm.pbf`` and ``{zone}-state.txt``,
             where ``zone`` is the last segment of ``extract``.
+        :raises ValueError: if ``extract`` is empty or has empty segments.
         """
-        parts = extract.strip("/").split("/")
-        if any(not part for part in parts):
-            raise ValueError(f"Invalid extract path: {extract!r}")
-        self.extract: str = "/".join(parts)
-        self.zone: str = parts[-1]
+        self.extract: str = normalize_extract(extract)
+        self.zone: str = self.extract.split("/")[-1]
         data_dir = Path(data_dir).absolute()
         self.pbf: PBF = PBF(data_dir / f"{self.zone}-latest.osm.pbf")
         self.state: State = State(data_dir / f"{self.zone}-state.txt")

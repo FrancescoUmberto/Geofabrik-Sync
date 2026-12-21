@@ -1,0 +1,159 @@
+"""
+User settings, however they are provided: Python code, a YAML file or the CLI.
+
+``Config`` holds the rules, so they apply to every source; ``Config.load_config()``
+only deals with what is specific to a YAML file.
+"""
+
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .log import Logger
+from .shared import normalize_extract
+
+log = Logger(__name__)
+
+# Accepted in the YAML file but not read yet: their features are not implemented.
+PLANNED_SECTIONS = frozenset({"update", "history", "overpass"})
+
+
+class ConfigError(ValueError):
+    """Raised when the configuration is invalid."""
+
+
+@dataclass(frozen=True)
+class RecoveryConfig:
+    """When to download the whole PBF again instead of applying diffs."""
+
+    max_lag_days: int = 30
+    full_download_on_corruption: bool = True
+
+    def __post_init__(self) -> None:
+        # bool is a subclass of int, so ``max_lag_days: true`` must be ruled out.
+        if isinstance(self.max_lag_days, bool) or not isinstance(
+            self.max_lag_days, int
+        ):
+            raise ConfigError(
+                f"max_lag_days must be an integer, got {self.max_lag_days!r}"
+            )
+        if self.max_lag_days <= 0:
+            raise ConfigError(f"max_lag_days must be positive, got {self.max_lag_days}")
+        if not isinstance(self.full_download_on_corruption, bool):
+            raise ConfigError(
+                "full_download_on_corruption must be true or false, "
+                f"got {self.full_download_on_corruption!r}"
+            )
+
+
+@dataclass(frozen=True)
+class Config:
+    """
+    Valid settings: if a ``Config`` exists, the rest of the code can trust it.
+
+    :param data_dir: Folder holding the files of all the extracts.
+    :param extracts: Geofabrik paths, e.g. ``europe/italy/centro``. They are
+        normalized, and stored as a tuple whatever sequence is given.
+    :raises ConfigError: if a value is invalid.
+    """
+
+    data_dir: Path
+    extracts: tuple[str, ...]
+    recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
+
+    def __post_init__(self) -> None:
+        # The class is frozen, so this is the way to replace a field here.
+        object.__setattr__(self, "extracts", _validate_extracts(self.extracts))
+
+    @classmethod
+    def load_config(cls, path: Path | str) -> "Config":
+        """
+        Load the configuration from a YAML file.
+
+        A relative ``data_dir`` is resolved against the folder of the file.
+
+        :raises ConfigError: if the file is malformed or a value is invalid.
+        :raises FileNotFoundError: if the file does not exist.
+        """
+        path = Path(path)
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            return cls._from_yaml(data, path.parent)
+        except (yaml.YAMLError, ConfigError) as e:
+            raise ConfigError(f"{path}: {e}") from e
+
+    @classmethod
+    def _from_yaml(cls, data: Any, base_dir: Path) -> "Config":
+        if not isinstance(data, dict):
+            raise ConfigError("the file must contain a mapping of settings")
+        _reject_unknown_keys(data, _field_names(cls) | PLANNED_SECTIONS, "setting")
+
+        for key in ("data_dir", "extracts"):
+            if data.get(key) is None:
+                raise ConfigError(f"missing required setting: {key}")
+        if not isinstance(data["data_dir"], str):
+            raise ConfigError(f"data_dir must be a path, got {data['data_dir']!r}")
+
+        # An empty ``recovery:`` section is None, and means "use the defaults".
+        recovery = data.get("recovery")
+        if recovery is None:
+            recovery = {}
+        if not isinstance(recovery, dict):
+            raise ConfigError(f"recovery must be a mapping, got {recovery!r}")
+        _reject_unknown_keys(recovery, _field_names(RecoveryConfig), "recovery setting")
+
+        for name in sorted(PLANNED_SECTIONS):
+            section = data.get(name)
+            if isinstance(section, dict) and section.get("enabled"):
+                log.warning("%s is enabled but not implemented yet: ignored", name)
+
+        return cls(
+            data_dir=(base_dir / Path(data["data_dir"]).expanduser()).resolve(),
+            extracts=data["extracts"],
+            recovery=RecoveryConfig(**recovery),
+        )
+
+
+def _validate_extracts(extracts: Any) -> tuple[str, ...]:
+    """Normalize the extracts and check that they can live in the same folder."""
+    # A string is a sequence too: it would be read as one extract per letter.
+    if not isinstance(extracts, (list, tuple)):
+        raise ConfigError(f"extracts must be a list of paths, got {extracts!r}")
+    if not extracts:
+        raise ConfigError("at least one extract is required")
+
+    zones: dict[str, str] = {}
+    for raw in extracts:
+        if not isinstance(raw, str):
+            raise ConfigError(f"an extract must be a string, got {raw!r}")
+        if "<" in raw or ">" in raw:
+            raise ConfigError(f"replace the placeholder {raw!r} with a real extract")
+        try:
+            extract = normalize_extract(raw)
+        except ValueError as e:
+            raise ConfigError(str(e)) from e
+        # Files are named after the zone, so equal zones would overwrite each other.
+        zone = extract.split("/")[-1]
+        if zones.get(zone) == extract:
+            raise ConfigError(f"duplicate extract: {extract}")
+        if zone in zones:
+            raise ConfigError(
+                f"{zones[zone]} and {extract} would use the same files ({zone}-*)"
+            )
+        zones[zone] = extract
+    return tuple(zones.values())
+
+
+def _field_names(cls: type[Config] | type[RecoveryConfig]) -> frozenset[str]:
+    return frozenset(f.name for f in fields(cls))
+
+
+def _reject_unknown_keys(
+    data: dict[Any, Any], known: frozenset[str], what: str
+) -> None:
+    if unknown := sorted(str(key) for key in data.keys() - known):
+        raise ConfigError(
+            f"unknown {what}: {', '.join(unknown)} (known: {', '.join(sorted(known))})"
+        )

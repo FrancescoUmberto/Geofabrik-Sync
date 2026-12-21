@@ -1,0 +1,178 @@
+import dataclasses
+import logging
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from geofabrik_sync.config import Config, ConfigError, RecoveryConfig
+from geofabrik_sync.log import Logger, LogLevel
+
+log = Logger(__name__, level=LogLevel.DEBUG)
+
+DATA_DIR = Path("/data")
+TEMPLATE = Path(__file__).parent.parent / "configs" / "config.yaml"
+MINIMAL = "data_dir: osm\nextracts: [europe/italy]\n"
+
+
+def load(folder: Path, text: str) -> Config:
+    """Write ``text`` to a YAML file in ``folder`` and load it."""
+    path = folder / "test.yaml"
+    path.write_text(text)
+    log.info("YAML:\n%s", text)
+    config = Config.load_config(path)
+    log.info("Loaded: %r", config)
+    return config
+
+
+# --- Config and RecoveryConfig, created from Python ------------------------------
+
+
+def test_defaults() -> None:
+    config = Config(DATA_DIR, ("europe/italy",))
+    assert config.recovery == RecoveryConfig(
+        max_lag_days=30, full_download_on_corruption=True
+    )
+
+
+def test_extracts_are_normalized_into_a_tuple() -> None:
+    extracts: Any = ["/europe/italy/centro/", "europe/france"]
+    config = Config(DATA_DIR, extracts)
+    log.info("%r -> %r", extracts, config.extracts)
+    assert config.extracts == ("europe/italy/centro", "europe/france")
+
+
+@pytest.mark.parametrize(
+    ("extracts", "message"),
+    [
+        ("europe/italy", "must be a list"),
+        ([], "at least one"),
+        ([1], "must be a string"),
+        (["europe//italy"], "Invalid extract path"),
+        (["<continent>/<country>"], "placeholder"),
+        (["europe/italy", "/europe/italy/"], "duplicate extract"),
+        (["europe/georgia", "north-america/us/georgia"], "same files"),
+    ],
+)
+def test_invalid_extracts(extracts: Any, message: str) -> None:
+    with pytest.raises(ConfigError, match=message) as error:
+        Config(DATA_DIR, extracts)
+    log.info("%r -> %s", extracts, error.value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"max_lag_days": 0},
+        {"max_lag_days": -5},
+        {"max_lag_days": "30"},
+        {"max_lag_days": True},  # a bool is an int in Python
+        {"full_download_on_corruption": "no"},
+    ],
+)
+def test_invalid_recovery(values: dict[str, Any]) -> None:
+    with pytest.raises(ConfigError, match=next(iter(values))) as error:
+        RecoveryConfig(**values)
+    log.info("%r -> %s", values, error.value)
+
+
+def test_replace_validates_again() -> None:
+    config = Config(DATA_DIR, ("europe/italy",))
+    with pytest.raises(ConfigError):
+        dataclasses.replace(config, extracts=())
+
+
+# --- Config.load_config ----------------------------------------------------------
+
+
+def test_load_minimal_file_uses_defaults(tmp_path: Path) -> None:
+    expected = Config((tmp_path / "osm").resolve(), ("europe/italy",))
+    assert load(tmp_path, MINIMAL) == expected
+
+
+def test_load_recovery_overrides_only_given_values(tmp_path: Path) -> None:
+    config = load(tmp_path, MINIMAL + "recovery: {max_lag_days: 7}\n")
+    assert config.recovery == RecoveryConfig(max_lag_days=7)
+
+
+def test_load_empty_recovery_section(tmp_path: Path) -> None:
+    assert load(tmp_path, MINIMAL + "recovery:\n").recovery == RecoveryConfig()
+
+
+def test_data_dir_is_relative_to_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configs, elsewhere = tmp_path / "configs", tmp_path / "elsewhere"
+    configs.mkdir()
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    config = load(configs, "data_dir: ../data/italy\nextracts: [europe/italy]\n")
+    assert config.data_dir == (tmp_path / "data" / "italy").resolve()
+
+
+def test_absolute_and_home_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = (tmp_path / "osm").resolve()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for data_dir in (str(target), "~/osm"):
+        text = f"data_dir: {data_dir}\nextracts: [europe/italy]\n"
+        assert load(tmp_path, text).data_dir == target
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "must contain a mapping"),
+        ("- europe/italy\n", "must contain a mapping"),
+        ("extracts: [1\n", "while parsing"),
+        ("extracts: [europe/italy]\n", "missing required setting: data_dir"),
+        ("data_dir: osm\n", "missing required setting: extracts"),
+        ("data_dir: 5\nextracts: [europe/italy]\n", "data_dir must be a path"),
+        (MINIMAL + "recovry: {}\n", "unknown setting: recovry"),
+        (MINIMAL + "recovery: {max_lag_day: 7}\n", "unknown recovery setting"),
+        (MINIMAL + "recovery: []\n", "recovery must be a mapping"),
+        (MINIMAL + "recovery: {max_lag_days: -1}\n", "must be positive"),
+    ],
+)
+def test_load_invalid_file(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message) as error:
+        load(tmp_path, text)
+    log.info("Raised as expected: %s", error.value)
+    assert "test.yaml" in str(error.value)  # the message says which file is wrong
+
+
+def test_load_missing_file(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        Config.load_config(tmp_path / "nope.yaml")
+
+
+@pytest.mark.parametrize(("enabled", "warnings"), [("true", 1), ("false", 0)])
+def test_planned_sections_warn_only_if_enabled(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, enabled: str, warnings: int
+) -> None:
+    # Explicit level, so GEOSYNC_LOG_LEVEL cannot hide the warning.
+    caplog.set_level(logging.WARNING, logger="geofabrik_sync.config")
+    load(tmp_path, MINIMAL + f"overpass: {{enabled: {enabled}}}\n")
+    messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(messages) == warnings
+    assert all("overpass" in message for message in messages)
+
+
+# --- configs/config.yaml, the template users copy --------------------------------
+
+
+def test_template_must_be_filled_in() -> None:
+    with pytest.raises(ConfigError, match="placeholder"):
+        Config.load_config(TEMPLATE)
+
+
+def test_filled_in_template_is_valid(tmp_path: Path) -> None:
+    text = TEMPLATE.read_text()
+    text = text.replace("<continent>/<country>", "europe/italy")
+    text = text.replace("<region>", "italy")
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    config = load(configs, text)
+    assert config.extracts == ("europe/italy",)
+    assert config.data_dir == (tmp_path / "data" / "italy").resolve()
