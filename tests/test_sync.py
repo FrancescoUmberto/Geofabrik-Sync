@@ -1,0 +1,198 @@
+"""Orchestrator tests. Download and diffs are fakes: they have their own tests."""
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+import requests
+
+from geofabrik_sync import sync
+from geofabrik_sync.config import Config, RecoveryConfig
+from geofabrik_sync.geofabrik.updater import UpdateError
+from geofabrik_sync.log import Logger, LogLevel
+from geofabrik_sync.state import Context, ReplicationState
+from geofabrik_sync.sync import Action, Result
+from tests.test_state import POSITION, write_pbf
+
+log = Logger(__name__, level=LogLevel.DEBUG)
+
+CENTRO, SUD = "europe/italy/centro", "europe/italy/sud"
+NO_RECOVERY = RecoveryConfig(full_download_on_corruption=False)
+
+
+def position(offset: int) -> ReplicationState:
+    """``offset`` diffs, one per day, after the remote position ``POSITION``."""
+    return ReplicationState(
+        POSITION.sequence + offset, POSITION.timestamp + timedelta(days=offset)
+    )
+
+
+class FakeGeofabrik:
+    """Stands in for the downloader and the updater, and records their use."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.remote = POSITION
+        self.unreachable: set[str] = set()
+        self.update_error: Exception | None = None
+
+    def fetch_remote_state(self, ctx: Context) -> ReplicationState:
+        if ctx.extract in self.unreachable:
+            raise requests.ConnectionError("unreachable")
+        return self.remote
+
+    def download_pbf_file(self, ctx: Context) -> Path:
+        self.calls.append(f"download {ctx.zone}")
+        self._write(ctx)
+        return ctx.pbf.path
+
+    def update_pbf(
+        self, ctx: Context, local: ReplicationState, remote: ReplicationState
+    ) -> ReplicationState:
+        self.calls.append(f"diffs {ctx.zone} {local.sequence}-{remote.sequence}")
+        if self.update_error:
+            raise self.update_error
+        self._write(ctx)
+        return remote
+
+    def _write(self, ctx: Context) -> None:
+        ctx.pbf.path.unlink(missing_ok=True)
+        write_pbf(ctx.pbf.path, self.remote.sequence)
+
+
+@pytest.fixture
+def geofabrik(monkeypatch: pytest.MonkeyPatch) -> FakeGeofabrik:
+    fake = FakeGeofabrik()
+    for name in ("fetch_remote_state", "download_pbf_file", "update_pbf"):
+        monkeypatch.setattr(sync, name, getattr(fake, name))
+    return fake
+
+
+def local_pbf(folder: Path, sequence: int) -> Path:
+    path = Context(CENTRO, folder).pbf.path
+    write_pbf(path, sequence)
+    return path
+
+
+def update_one(folder: Path, recovery: RecoveryConfig | None = None) -> Result:
+    [result] = sync.update(Config(folder, (CENTRO,), recovery or RecoveryConfig()))
+    log.info("Result: %r", result)
+    return result
+
+
+# --- decide ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("local", "expected"),
+    [
+        (None, Action.FULL_DOWNLOAD),
+        (position(0), Action.UP_TO_DATE),
+        (position(1), Action.UP_TO_DATE),  # the PBF was published before state.txt
+        (position(-1), Action.APPLY_DIFFS),
+        (position(-30), Action.APPLY_DIFFS),  # exactly max_lag_days
+        (position(-31), Action.FULL_DOWNLOAD),
+    ],
+)
+def test_decide(local: ReplicationState | None, expected: Action) -> None:
+    assert sync.decide(local, POSITION, max_lag_days=30) is expected
+
+
+# --- update ----------------------------------------------------------------------
+
+
+def test_first_run_downloads(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
+    assert update_one(tmp_path) == Result(CENTRO, Action.FULL_DOWNLOAD, POSITION)
+    assert geofabrik.calls == ["download centro"]
+
+
+def test_behind_applies_diffs(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
+    local_pbf(tmp_path, 4060)
+    assert update_one(tmp_path) == Result(CENTRO, Action.APPLY_DIFFS, POSITION)
+    assert geofabrik.calls == ["diffs centro 4060-4062"]
+
+
+def test_up_to_date_does_nothing(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
+    local_pbf(tmp_path, 4062)
+    assert update_one(tmp_path) == Result(CENTRO, Action.UP_TO_DATE, POSITION)
+    assert geofabrik.calls == []
+
+
+def test_one_failure_does_not_stop_the_others(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    geofabrik.unreachable = {CENTRO}
+    centro, sud = sync.update(Config(tmp_path, (CENTRO, SUD)))
+    assert isinstance(centro.error, requests.ConnectionError)
+    assert sud == Result(SUD, Action.FULL_DOWNLOAD, POSITION)
+
+
+# --- recovery --------------------------------------------------------------------
+
+
+def test_corrupt_pbf(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
+    pbf = Context(CENTRO, tmp_path).pbf.path
+    pbf.write_bytes(b"garbage")
+
+    assert isinstance(update_one(tmp_path, NO_RECOVERY).error, RuntimeError)
+    assert geofabrik.calls == []
+    assert pbf.read_bytes() == b"garbage"
+
+    assert update_one(tmp_path) == Result(CENTRO, Action.FULL_DOWNLOAD, POSITION)
+    assert geofabrik.calls == ["download centro"]
+
+
+def test_corruption_found_while_applying_diffs(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    local_pbf(tmp_path, 4061)
+    geofabrik.update_error = RuntimeError("PBF error")
+
+    assert update_one(tmp_path, NO_RECOVERY).error is geofabrik.update_error
+    assert "download centro" not in geofabrik.calls
+
+    assert update_one(tmp_path) == Result(CENTRO, Action.FULL_DOWNLOAD, POSITION)
+    assert geofabrik.calls[-1] == "download centro"
+
+
+@pytest.mark.parametrize(
+    ("behind", "downloads"), [(1, False), (2, False), (3, True), (4, True)]
+)
+def test_missing_diff_waits_until_the_third(
+    geofabrik: FakeGeofabrik, tmp_path: Path, behind: int, downloads: bool
+) -> None:
+    local_pbf(tmp_path, POSITION.sequence - behind)
+    geofabrik.update_error = requests.HTTPError("404")
+    # The corruption option is off: a missing diff does not depend on it.
+    result = update_one(tmp_path, NO_RECOVERY)
+    if downloads:
+        assert result == Result(CENTRO, Action.FULL_DOWNLOAD, POSITION)
+    else:
+        assert result.error is geofabrik.update_error
+    assert ("download centro" in geofabrik.calls) is downloads
+
+
+def test_other_update_errors_never_download(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    local_pbf(tmp_path, 4050)
+    geofabrik.update_error = UpdateError("network down")
+    assert update_one(tmp_path).error is geofabrik.update_error
+    assert "download centro" not in geofabrik.calls
+
+
+# --- check -----------------------------------------------------------------------
+
+
+def test_check_reports_without_changing_anything(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    pbf = local_pbf(tmp_path, 4060)
+    before = pbf.read_bytes()
+    centro, sud = sync.check(Config(tmp_path, (CENTRO, SUD)))
+    assert centro.action is Action.APPLY_DIFFS
+    assert centro.position is not None and centro.position.sequence == 4060
+    assert sud == Result(SUD, Action.FULL_DOWNLOAD)
+    assert geofabrik.calls == []
+    assert pbf.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [pbf]

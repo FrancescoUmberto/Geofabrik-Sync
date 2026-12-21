@@ -1,11 +1,11 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from osmium.replication.utils import get_replication_header
 
 from .log import Logger
-from .shared import atomic_write, normalize_extract
+from .shared import normalize_extract
 
 log = Logger(__name__)
 
@@ -39,11 +39,6 @@ class ReplicationState:
         log.debug("Parsed state: sequence %d, timestamp %s", sequence, timestamp)
         return cls(sequence, timestamp)
 
-    def to_text(self) -> str:
-        """Serialize in the same format as Geofabrik's ``state.txt``."""
-        ts = self.timestamp.astimezone(UTC).strftime("%Y-%m-%dT%H\\:%M\\:%SZ")
-        return f"sequenceNumber={self.sequence}\ntimestamp={ts}\n"
-
 
 class PBF:
     def __init__(self, path: Path) -> None:
@@ -75,25 +70,6 @@ class PBF:
         return ReplicationState(header.sequence, header.timestamp)
 
 
-class State:
-    """The local state file of one extract: where its PBF is in the diff sequence."""
-
-    def __init__(self, path: Path) -> None:
-        self.path: Path = path
-
-    def load(self) -> ReplicationState | None:
-        """:return: None if the file does not exist yet (first run)."""
-        if not self.path.exists():
-            log.debug("State file %s does not exist (first run)", self.path)
-            return None
-        log.debug("Reading state file %s", self.path)
-        return ReplicationState.parse(self.path.read_text())
-
-    def save(self, state: ReplicationState) -> None:
-        atomic_write(self.path, [state.to_text().encode()])
-        log.info("Saved state file %s: sequence %d", self.path, state.sequence)
-
-
 class Context:
     def __init__(self, extract: str, data_dir: Path) -> None:
         """
@@ -101,8 +77,7 @@ class Context:
 
         :param extract: Geofabrik path of the extract, any depth
             (e.g. "europe/italy", "europe/italy/centro").
-        :param data_dir: Folder holding the extract's files:
-            ``{zone}-latest.osm.pbf`` and ``{zone}-state.txt``,
+        :param data_dir: Folder holding the extract's ``{zone}-latest.osm.pbf``,
             where ``zone`` is the last segment of ``extract``.
         :raises ValueError: if ``extract`` is empty or has empty segments.
         """
@@ -110,38 +85,18 @@ class Context:
         self.zone: str = self.extract.split("/")[-1]
         data_dir = Path(data_dir).absolute()
         self.pbf: PBF = PBF(data_dir / f"{self.zone}-latest.osm.pbf")
-        self.state: State = State(data_dir / f"{self.zone}-state.txt")
 
     def local_state(self) -> ReplicationState | None:
         """
-        Where the local PBF is in the diff sequence.
-
-        The PBF header is the source of truth, because it is written together with
-        the data; the state file is only a fallback for PBFs without a header.
+        Where the local PBF is in the diff sequence, according to its header.
 
         :return: None if there is no local PBF or its position is unknown,
             i.e. a full download is needed.
+        :raises RuntimeError: if osmium cannot read the PBF (e.g. corrupted).
         """
-        if not self.pbf.exists():
-            log.info("%s: no local PBF, a full download is needed", self.extract)
-            return None
-        if (state := self.pbf.replication_state()) is not None:
-            log.info(
-                "%s: local position %d, from the PBF header",
-                self.extract,
-                state.sequence,
-            )
-            return state
-        if (state := self.state.load()) is not None:
-            log.info(
-                "%s: local position %d, from the state file",
-                self.extract,
-                state.sequence,
-            )
-            return state
-        log.warning(
-            "%s: PBF has no position in its header and there is no state file; "
-            "a full download is needed",
-            self.extract,
-        )
-        return None
+        state = self.pbf.replication_state()
+        if state is None:
+            log.info("%s: no local position, a full download is needed", self.extract)
+        else:
+            log.info("%s: local position %d", self.extract, state.sequence)
+        return state

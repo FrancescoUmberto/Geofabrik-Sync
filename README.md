@@ -3,7 +3,7 @@
 ---
 This project is built on pyosmium. The project value is everything around: scheduling, recovery, history, and Overpass.  
 
-For the update, Geofabrik offers the **diffs** mechanism that allows to just update the file without needing to re-download the entire file. On the local (remote) machine I have to keep an informative file that contains the version of the downloaded file.
+For the update, Geofabrik offers the **diffs** mechanism that allows to just update the file without needing to re-download the entire file. The version of the local file is read from the header of the PBF itself.
 
 Diffs can be applied to the already downloaded file using osmium. If the file is corrupted, the entire PBF will be automatically downloaded:
 - An interrupted write (prevent it by writing to a temp file and renaming it into place);

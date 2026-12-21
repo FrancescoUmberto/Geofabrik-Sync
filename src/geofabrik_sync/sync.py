@@ -1,0 +1,108 @@
+"""Keep the local PBFs up to date: decide what each extract needs, then do it."""
+
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+
+import requests
+
+from .config import Config, RecoveryConfig
+from .geofabrik.downloader import download_pbf_file, fetch_remote_state
+from .geofabrik.updater import update_pbf
+from .log import Logger
+from .state import Context, ReplicationState
+
+log = Logger(__name__)
+
+MAX_MISSING_DIFFS = 3  # if the next diff is missing, wait until this many are due
+
+
+class Action(Enum):
+    UP_TO_DATE = "up to date"
+    APPLY_DIFFS = "apply diffs"
+    FULL_DOWNLOAD = "full download"
+
+
+@dataclass(frozen=True)
+class Result:
+    """Outcome for one extract: ``action`` and ``position``, or ``error``."""
+
+    extract: str
+    action: Action | None = None
+    position: ReplicationState | None = None
+    error: Exception | None = None
+
+
+def check(config: Config) -> list[Result]:
+    """Tell what ``update()`` would do, without changing anything."""
+    return [_sync(extract, config, dry_run=True) for extract in config.extracts]
+
+
+def update(config: Config) -> list[Result]:
+    """Update every extract. One that fails does not stop the others."""
+    return [_sync(extract, config, dry_run=False) for extract in config.extracts]
+
+
+def decide(
+    local: ReplicationState | None, remote: ReplicationState, max_lag_days: int
+) -> Action:
+    if local is None:
+        return Action.FULL_DOWNLOAD
+    if local.sequence >= remote.sequence:
+        return Action.UP_TO_DATE
+    if remote.timestamp - local.timestamp > timedelta(days=max_lag_days):
+        return Action.FULL_DOWNLOAD
+    return Action.APPLY_DIFFS
+
+
+def _sync(extract: str, config: Config, dry_run: bool) -> Result:
+    try:
+        ctx = Context(extract, config.data_dir)
+        local = _local_state(ctx, config.recovery)
+        remote = fetch_remote_state(ctx)
+        action = decide(local, remote, config.recovery.max_lag_days)
+        log.info("%s: %s", extract, action.value)
+
+        if not dry_run:
+            if local and action is Action.APPLY_DIFFS:
+                action = _apply_diffs(ctx, local, remote, config.recovery)
+            if action is Action.FULL_DOWNLOAD:
+                download_pbf_file(ctx)
+            local = ctx.local_state()
+        return Result(extract, action, local)
+    except Exception as e:
+        log.error("%s: failed", extract, exc_info=True)
+        return Result(extract, error=e)
+
+
+def _local_state(ctx: Context, recovery: RecoveryConfig) -> ReplicationState | None:
+    try:
+        return ctx.local_state()
+    except RuntimeError as e:
+        if not recovery.full_download_on_corruption:
+            raise
+        log.warning("%s: unreadable PBF: %s", ctx.extract, e)
+        return None
+
+
+def _apply_diffs(
+    ctx: Context,
+    local: ReplicationState,
+    remote: ReplicationState,
+    recovery: RecoveryConfig,
+) -> Action:
+    """Apply the diffs, or return ``FULL_DOWNLOAD`` if they cannot be used."""
+    try:
+        update_pbf(ctx, local, remote)
+        return Action.APPLY_DIFFS
+    except RuntimeError as e:
+        if not recovery.full_download_on_corruption:
+            raise
+        log.warning("%s: unreadable PBF or diff: %s", ctx.extract, e)
+    except requests.HTTPError as e:
+        # Some diffs may have been applied before the missing one.
+        position = ctx.local_state()
+        if position and remote.sequence - position.sequence < MAX_MISSING_DIFFS:
+            raise
+        log.warning("%s: missing diff: %s", ctx.extract, e)
+    return Action.FULL_DOWNLOAD
