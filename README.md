@@ -3,7 +3,7 @@
 ---
 This project is built on pyosmium. The project value is everything around: scheduling, recovery, history, and Overpass.  
 
-For the update, Geofabrik offers the **diffs** mechanism that allows to just update the file without needing to re-download the entire file. The version of the local file is read from the header of the PBF itself.
+For the update, Geofabrik offers the **diffs** mechanism that allows to just update the file without needing to re-download the entire file. The version of the local file is read from the header of the PBF itself. Each extract is stored in `data_dir` as `{zone}-latest.osm.pbf` (e.g. `centro-latest.osm.pbf` for `europe/italy/centro`): to reuse a file you already have, rename it accordingly.
 
 Diffs can be applied to the already downloaded file using osmium. If the file is corrupted, the entire PBF will be automatically downloaded:
 - An interrupted write (prevent it by writing to a temp file and renaming it into place);

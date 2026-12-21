@@ -97,6 +97,19 @@ class Context:
         state = self.pbf.replication_state()
         if state is None:
             log.info("%s: no local position, a full download is needed", self.extract)
+            if not self.pbf.exists():
+                self._warn_about_other_pbfs()
         else:
             log.info("%s: local position %d", self.extract, state.sequence)
         return state
+
+    def _warn_about_other_pbfs(self) -> None:
+        """Point out files that are probably meant to be the PBF, under another name."""
+        folder, name = self.pbf.path.parent, self.pbf.path.name
+        for other in sorted(folder.glob(f"{self.zone}-*.osm.pbf")):
+            log.warning(
+                "%s: found %s, rename it to %s to update it instead of downloading",
+                self.extract,
+                other.name,
+                name,
+            )

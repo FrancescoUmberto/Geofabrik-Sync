@@ -33,6 +33,7 @@ class FakeResponse:
         self.url = url
         self.status_code = status
         self.chunks = chunks or []
+        self.headers = {"Content-Length": str(sum(map(len, self.chunks)))}
         self.text = text
         self.fail_after = fail_after  # raise after this many chunks
 

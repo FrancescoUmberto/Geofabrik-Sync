@@ -1,6 +1,8 @@
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import requests
+from tqdm import tqdm
 
 from ..log import Logger
 from ..shared import REQUEST_TIMEOUT, atomic_write, download_url, state_url
@@ -27,11 +29,23 @@ def download_pbf_file(ctx: Context) -> Path:
     log.info("Downloading %s to %s", pbf_url, target)
     with requests.get(pbf_url, stream=True, timeout=REQUEST_TIMEOUT) as response:
         response.raise_for_status()
-        atomic_write(target, response.iter_content(chunk_size=CHUNK_SIZE))
+        size = int(response.headers.get("Content-Length", 0)) or None
+        chunks = response.iter_content(chunk_size=CHUNK_SIZE)
+        atomic_write(target, _with_progress(chunks, size, ctx.extract))
     log.info(
         "Downloaded %s (%.1f MiB)", target.name, target.stat().st_size / CHUNK_SIZE
     )
     return target
+
+
+def _with_progress(
+    chunks: Iterable[bytes], size: int | None, label: str
+) -> Iterator[bytes]:
+    """Yield ``chunks`` while drawing a progress bar, only if stderr is a terminal."""
+    with tqdm(total=size, desc=label, unit="B", unit_scale=True, disable=None) as bar:
+        for chunk in chunks:
+            bar.update(len(chunk))
+            yield chunk
 
 
 def fetch_remote_state(ctx: Context) -> ReplicationState:

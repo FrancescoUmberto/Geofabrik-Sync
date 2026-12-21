@@ -1,4 +1,4 @@
-data_dir: ../data/<region>    # relative to this config file
+data_dir: ../data/<region>    # folder, relative to this file; PBFs are {zone}-latest.osm.pbf
 extracts:                     # Geofabrik paths, e.g. europe/italy or europe/italy/centro
   - <continent>/<country>
   # - <continent>/<country>/<subregion>

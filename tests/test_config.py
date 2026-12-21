@@ -35,6 +35,13 @@ def test_defaults() -> None:
     )
 
 
+def test_data_dir_cannot_be_a_file(tmp_path: Path) -> None:
+    pbf = tmp_path / "sud-261217.osm.pbf"
+    pbf.touch()
+    with pytest.raises(ConfigError, match="must be a folder"):
+        Config(pbf, ("europe/italy/sud",))
+
+
 def test_extracts_are_normalized_into_a_tuple() -> None:
     extracts: Any = ["/europe/italy/centro/", "europe/france"]
     config = Config(DATA_DIR, extracts)

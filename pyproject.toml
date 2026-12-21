@@ -12,6 +12,7 @@ dependencies = [
     "osmium>=4.4.0",
     "pyyaml>=6.0.5",
     "requests>=2.34.2",
+    "tqdm>=4.70.2",
 ]
 
 [project.scripts]
@@ -28,6 +29,7 @@ dev = [
     "ruff>=0.17.8",
     "types-pyyaml>=6.0.12.20261217",
     "types-requests>=2.33.0.20261030",
+    "types-tqdm>=4.70.0.20261217",
 ]
 
 [tool.ruff]

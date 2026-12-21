@@ -33,6 +33,12 @@ def update_pbf(
     pbf = ctx.pbf.path
     with ReplicationServer(updates_url(ctx.extract)) as server:
         while local.sequence < remote.sequence:
+            log.info(
+                "%s: applying diffs %d -> %d, rewriting the PBF...",
+                ctx.extract,
+                local.sequence,
+                remote.sequence,
+            )
             with TemporaryDirectory(dir=pbf.parent) as tmp:
                 new = PBF(Path(tmp) / pbf.name)
                 applied = server.apply_diffs_to_file(

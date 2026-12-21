@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -83,6 +84,20 @@ def test_context_rejects_invalid_extract(tmp_path: Path, extract: str) -> None:
 
 def test_local_state_without_pbf_is_none(tmp_path: Path) -> None:
     assert Context("europe/italy/centro", tmp_path).local_state() is None
+
+
+def test_missing_pbf_warns_about_files_with_another_name(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in ("centro-261217.osm.pbf", "sud-latest.osm.pbf", "centro.txt"):
+        (tmp_path / name).touch()
+    assert Context("europe/italy/centro", tmp_path).local_state() is None
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    log.info("Warnings: %s", warnings)
+    assert warnings == [
+        "europe/italy/centro: found centro-261217.osm.pbf, rename it to "
+        "centro-latest.osm.pbf to update it instead of downloading"
+    ]
 
 
 @pytest.mark.parametrize(("sequence", "expected"), [(4062, POSITION), (None, None)])

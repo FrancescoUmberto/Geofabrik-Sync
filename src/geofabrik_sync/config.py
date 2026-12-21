@@ -53,7 +53,8 @@ class Config:
     """
     Valid settings: if a ``Config`` exists, the rest of the code can trust it.
 
-    :param data_dir: Folder holding the files of all the extracts.
+    :param data_dir: Folder holding the files of all the extracts; each PBF is
+        named ``{zone}-latest.osm.pbf``. It is created if missing.
     :param extracts: Geofabrik paths, e.g. ``europe/italy/centro``. They are
         normalized, and stored as a tuple whatever sequence is given.
     :raises ConfigError: if a value is invalid.
@@ -64,6 +65,8 @@ class Config:
     recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
 
     def __post_init__(self) -> None:
+        if self.data_dir.exists() and not self.data_dir.is_dir():
+            raise ConfigError(f"data_dir must be a folder, not a file: {self.data_dir}")
         # The class is frozen, so this is the way to replace a field here.
         object.__setattr__(self, "extracts", _validate_extracts(self.extracts))
 
