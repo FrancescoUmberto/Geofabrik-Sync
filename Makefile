@@ -2,9 +2,10 @@
 
 LOG_LEVEL ?= DEBUG
 ARGS ?=
+CONFIG ?= configs/italy.yaml
 
 run:        ## Run the project CLI
-	uv run geofabrik-sync check
+	uv run geofabrik-sync check --config $(CONFIG)
 
 test:       ## Run tests
 	uv run pytest $(ARGS)
