@@ -6,10 +6,11 @@ from enum import Enum
 
 import requests
 
-from .config import Config, RecoveryConfig
+from .config import Config, OverpassConfig, RecoveryConfig
 from .geofabrik.downloader import download_pbf_file, fetch_remote_state
 from .geofabrik.updater import update_pbf
 from .log import Logger
+from .overpass.overpass import needs_rebuild, update_overpass
 from .state import Context, ReplicationState
 
 log = Logger(__name__)
@@ -57,7 +58,8 @@ def decide(
 
 def _sync(extract: str, config: Config, dry_run: bool) -> Result:
     try:
-        ctx = Context(extract, config.data_dir)
+        bbox = config.overpass.bbox if config.converts_to_bz2(extract) else None
+        ctx = Context(extract, config.data_dir, bbox)
         local = _local_state(ctx, config.recovery)
         remote = fetch_remote_state(ctx)
         action = decide(local, remote, config.recovery.max_lag_days)
@@ -69,15 +71,25 @@ def _sync(extract: str, config: Config, dry_run: bool) -> Result:
             if action is Action.FULL_DOWNLOAD:
                 download_pbf_file(ctx)
             local = ctx.local_state()
-        if config.converts_to_bz2(extract) and ctx.bz2.outdated(ctx.pbf):
-            if dry_run:
-                log.info("%s: would convert to BZ2", extract)
-            else:
-                ctx.bz2.convert_from(ctx.pbf)
+        if config.converts_to_bz2(extract):
+            _overpass(ctx, config.overpass, dry_run)
         return Result(extract, action, local)
     except Exception as e:
         log.error("%s: failed", extract, exc_info=True)
         return Result(extract, error=e)
+
+
+def _overpass(ctx: Context, overpass: OverpassConfig, dry_run: bool) -> None:
+    """Bring the BZ2, then the Overpass database, in step with the PBF."""
+    if dry_run:
+        if ctx.bz2.outdated(ctx.pbf):
+            log.info("%s: would convert to BZ2 and rebuild Overpass", ctx.extract)
+        elif needs_rebuild(ctx):
+            log.info("%s: would rebuild Overpass", ctx.extract)
+        return
+    if ctx.bz2.outdated(ctx.pbf):
+        ctx.bz2.convert_from(ctx.pbf)
+    update_overpass(ctx, overpass)
 
 
 def _local_state(ctx: Context, recovery: RecoveryConfig) -> ReplicationState | None:

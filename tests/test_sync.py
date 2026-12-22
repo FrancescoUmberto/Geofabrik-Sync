@@ -1,5 +1,6 @@
 """Orchestrator tests. Download and diffs are fakes: they have their own tests."""
 
+import logging
 import os
 import time
 from datetime import timedelta
@@ -12,7 +13,7 @@ from geofabrik_sync import sync
 from geofabrik_sync.config import Config, OverpassConfig, RecoveryConfig
 from geofabrik_sync.geofabrik.updater import UpdateError
 from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import Context, ReplicationState
+from geofabrik_sync.state import BBox, Context, ReplicationState
 from geofabrik_sync.sync import Action, Result
 from tests.test_state import POSITION, write_pbf
 
@@ -30,13 +31,15 @@ def position(offset: int) -> ReplicationState:
 
 
 class FakeGeofabrik:
-    """Stands in for the downloader and the updater, and records their use."""
+    """Stands in for the downloader, the updater and Overpass; records their use."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.remote = POSITION
         self.unreachable: set[str] = set()
         self.update_error: Exception | None = None
+        self.overpass_error: Exception | None = None
+        self.overpass_outdated = False  # what needs_rebuild() answers
 
     def fetch_remote_state(self, ctx: Context) -> ReplicationState:
         if ctx.extract in self.unreachable:
@@ -57,6 +60,15 @@ class FakeGeofabrik:
         self._write(ctx)
         return remote
 
+    def update_overpass(self, ctx: Context, config: OverpassConfig) -> bool:
+        self.calls.append(f"overpass {ctx.zone} from {ctx.bz2.path.name}")
+        if self.overpass_error:
+            raise self.overpass_error
+        return True
+
+    def needs_rebuild(self, ctx: Context) -> bool:
+        return self.overpass_outdated
+
     def _write(self, ctx: Context) -> None:
         ctx.pbf.path.unlink(missing_ok=True)
         write_pbf(ctx.pbf.path, self.remote.sequence)
@@ -65,7 +77,14 @@ class FakeGeofabrik:
 @pytest.fixture
 def geofabrik(monkeypatch: pytest.MonkeyPatch) -> FakeGeofabrik:
     fake = FakeGeofabrik()
-    for name in ("fetch_remote_state", "download_pbf_file", "update_pbf"):
+    names = (
+        "fetch_remote_state",
+        "download_pbf_file",
+        "update_pbf",
+        "update_overpass",
+        "needs_rebuild",
+    )
+    for name in names:
         monkeypatch.setattr(sync, name, getattr(fake, name))
     return fake
 
@@ -251,7 +270,11 @@ def test_missing_or_older_bz2_is_converted_even_if_the_pbf_is_up_to_date(
     hours_ago(ctx.bz2.path, 1)  # e.g. the PBF changed, then the conversion failed
     run_with_overpass(tmp_path)
     assert not ctx.bz2.outdated(ctx.pbf)
-    assert geofabrik.calls == ["download sud"]  # the Centro PBF is never touched
+    assert geofabrik.calls == [  # the Centro PBF is never touched
+        "overpass centro from centro-latest.osm.bz2",
+        "download sud",
+        "overpass centro from centro-latest.osm.bz2",
+    ]
 
 
 def test_failed_conversion_fails_the_extract_but_keeps_the_pbf(
@@ -267,7 +290,59 @@ def test_failed_conversion_fails_the_extract_but_keeps_the_pbf(
     assert Context(CENTRO, tmp_path).local_state() == POSITION
 
 
+def test_bbox_applies_only_to_the_overpass_extract(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    bbox = BBox(12.0, 41.0, 13.0, 42.0)
+    overpass = OverpassConfig(enabled=True, extract=CENTRO, bbox=bbox)
+    sync.update(Config(tmp_path, (CENTRO, SUD), overpass=overpass))
+    assert [p.name for p in tmp_path.glob("*.bz2")] == [
+        "centro-latest_12_41_13_42.osm.bz2"
+    ]
+
+
 def test_check_does_not_convert(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
     write_pbf(Context(CENTRO, tmp_path).pbf.path, POSITION.sequence)
     run_with_overpass(tmp_path, dry_run=True)
     assert list(tmp_path.glob("*.bz2")) == []
+
+
+# --- Overpass --------------------------------------------------------------------
+
+
+def test_overpass_runs_after_the_conversion_only_for_its_extract(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    run_with_overpass(tmp_path)
+    assert geofabrik.calls == [
+        "download centro",
+        "overpass centro from centro-latest.osm.bz2",
+        "download sud",
+    ]
+
+
+def test_failed_overpass_fails_its_extract_only(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    geofabrik.overpass_error = RuntimeError("Overpass build failed")
+    centro, sud = run_with_overpass(tmp_path)
+    assert isinstance(centro.error, RuntimeError)
+    assert sud.error is None
+    assert Context(CENTRO, tmp_path).bz2.exists()  # converted before the failure
+
+
+@pytest.mark.parametrize("outdated", [True, False])
+def test_check_reports_an_overpass_rebuild(
+    geofabrik: FakeGeofabrik,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    outdated: bool,
+) -> None:
+    ctx = Context(CENTRO, tmp_path)
+    write_pbf(ctx.pbf.path, POSITION.sequence)
+    ctx.bz2.convert_from(ctx.pbf)
+    geofabrik.overpass_outdated = outdated
+    caplog.set_level(logging.INFO, logger="geofabrik_sync.sync")
+    run_with_overpass(tmp_path, dry_run=True)
+    assert ("would rebuild Overpass" in caplog.text) == outdated
+    assert not any(call.startswith("overpass") for call in geofabrik.calls)

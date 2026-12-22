@@ -1,5 +1,6 @@
 import os
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import astuple, dataclass
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +16,14 @@ log = Logger(__name__)
 
 PROGRESS_STEP = 100_000  # objects between updates of the conversion counter
 KINDS = {"n": "nodes", "w": "ways", "r": "relations"}
+
+OSMEntity = (
+    osmium.osm.Node
+    | osmium.osm.Way
+    | osmium.osm.Relation
+    | osmium.osm.Area
+    | osmium.osm.Changeset
+)
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,84 @@ class PBF:
         return ReplicationState(header.sequence, header.timestamp)
 
 
+@dataclass(frozen=True)
+class BBox:
+    """An area in WGS84 degrees, as ``min_lon, min_lat, max_lon, max_lat``."""
+
+    min_lon: float
+    min_lat: float
+    max_lon: float
+    max_lat: float
+
+    def __post_init__(self) -> None:
+        lon_ok = -180 <= self.min_lon < self.max_lon <= 180
+        lat_ok = -90 <= self.min_lat < self.max_lat <= 90
+        if not (lon_ok and lat_ok):
+            raise ValueError(
+                f"Invalid bbox: {list(astuple(self))}; expected [min_lon, min_lat, "
+                "max_lon, max_lat], with min < max, lon in -180..180, lat in -90..90"
+            )
+
+    def __str__(self) -> str:
+        return "_".join(f"{v:g}" for v in astuple(self))
+
+    def contains(self, location: osmium.osm.Location) -> bool:
+        return (
+            location.valid()
+            and self.min_lon <= location.lon <= self.max_lon
+            and self.min_lat <= location.lat <= self.max_lat
+        )
+
+
+def _read(pbf: PBF, label: str) -> Iterator[OSMEntity]:
+    """
+    Yield the objects of ``pbf`` while counting them in the terminal, with their
+    kind. The total is unknown, so there is no percentage.
+    """
+    count = 0
+    with tqdm(desc=label, unit=" obj", unit_scale=True, disable=None) as bar:
+        for obj in osmium.FileProcessor(str(pbf.path)):
+            yield obj
+            count += 1
+            if count % PROGRESS_STEP == 0:
+                bar.update(PROGRESS_STEP)
+                bar.set_postfix_str(KINDS.get(obj.type_str(), ""))
+        bar.set_postfix_str("done", refresh=False)
+        bar.update(count % PROGRESS_STEP)
+
+
+def _select_bbox(pbf: PBF, bbox: BBox) -> dict[str, set[int]]:
+    """
+    IDs of the nodes in ``bbox``, the ways using them with all their nodes, and the
+    relations using either: ``{"n": ..., "w": ..., "r": ...}``.
+
+    Like the ``complete_ways`` strategy of ``osmium extract``: ways stay whole, while
+    relations keep only the members selected anyway. Relies on the usual order of
+    OSM files (nodes, ways, relations). IDs are kept in Python sets: for an area they
+    take far less memory than ``osmium.index.IdSet``, which allocates blocks across
+    the whole ID range.
+    """
+    nodes: set[int] = set()
+    way_nodes: set[int] = set()  # outside the bbox, but needed by selected ways
+    ways: set[int] = set()
+    relations: set[int] = set()
+    for obj in _read(pbf, "selecting"):
+        if isinstance(obj, osmium.osm.Node):
+            if bbox.contains(obj.location):
+                nodes.add(obj.id)
+        elif isinstance(obj, osmium.osm.Way):
+            refs = [node.ref for node in obj.nodes]
+            if any(ref in nodes for ref in refs):
+                ways.add(obj.id)
+                way_nodes.update(refs)
+        elif isinstance(obj, osmium.osm.Relation) and any(
+            (m.type == "n" and m.ref in nodes) or (m.type == "w" and m.ref in ways)
+            for m in obj.members
+        ):
+            relations.add(obj.id)
+    return {"n": nodes | way_nodes, "w": ways, "r": relations}
+
+
 class BZ2:
     """
     OSM XML compressed with bzip2: the format Overpass imports.
@@ -85,8 +172,13 @@ class BZ2:
     the position of the PBF it was converted from.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, bbox: BBox | None = None) -> None:
+        """
+        :param bbox: If given, only this area is kept (see ``_select_bbox``): it
+            takes a second read of the PBF, but much less to write.
+        """
         self.path: Path = path
+        self.bbox: BBox | None = bbox
 
     def exists(self) -> bool:
         return self.path.exists()
@@ -113,26 +205,17 @@ class BZ2:
         log.info("Converting %s to %s", pbf.path.name, self.path.name)
         with TemporaryDirectory(dir=self.path.parent) as tmp:
             new = Path(tmp) / self.path.name
-            # The total is unknown: the counter shows objects written and their kind.
-            count = 0
-            with (
-                osmium.SimpleWriter(str(new)) as writer,
-                tqdm(desc=new.name, unit=" obj", unit_scale=True, disable=None) as bar,
-            ):
-                for obj in osmium.FileProcessor(str(pbf.path)):
-                    writer.add(obj)
-                    count += 1
-                    if count % PROGRESS_STEP == 0:
-                        bar.update(PROGRESS_STEP)
-                        bar.set_postfix_str(KINDS.get(obj.type_str(), ""))
-                bar.set_postfix_str("done", refresh=False)
-                bar.update(count % PROGRESS_STEP)
+            selected = _select_bbox(pbf, self.bbox) if self.bbox else None
+            with osmium.SimpleWriter(str(new)) as writer:
+                for obj in _read(pbf, new.name):
+                    if selected is None or obj.id in selected[obj.type_str()]:
+                        writer.add(obj)
             os.replace(new, self.path)
         log.info("Converted %s", self.path.name)
 
 
 class Context:
-    def __init__(self, extract: str, data_dir: Path) -> None:
+    def __init__(self, extract: str, data_dir: Path, bbox: BBox | None = None) -> None:
         """
         Initialize the Context. No I/O happens here.
 
@@ -141,13 +224,16 @@ class Context:
         :param data_dir: Folder holding the extract's ``{zone}-latest.osm.pbf`` and
             ``{zone}-latest.osm.bz2``, where ``zone`` is the last segment of
             ``extract``.
+        :param bbox: Area kept in the BZ2. It is part of the file name, so changing
+            it means a new file, converted again.
         :raises ValueError: if ``extract`` is empty or has empty segments.
         """
         self.extract: str = normalize_extract(extract)
         self.zone: str = self.extract.split("/")[-1]
         data_dir = Path(data_dir).absolute()
         self.pbf: PBF = PBF(data_dir / f"{self.zone}-latest.osm.pbf")
-        self.bz2: BZ2 = BZ2(data_dir / f"{self.zone}-latest.osm.bz2")
+        bz2_name = f"{self.zone}-latest{f'_{bbox}' if bbox else ''}.osm.bz2"
+        self.bz2: BZ2 = BZ2(data_dir / bz2_name, bbox)
 
     def local_state(self) -> ReplicationState | None:
         """

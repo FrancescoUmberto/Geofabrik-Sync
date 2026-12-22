@@ -7,7 +7,7 @@ import osmium
 import pytest
 
 from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import PBF, Context, ReplicationState
+from geofabrik_sync.state import PBF, BBox, Context, ReplicationState
 
 # Fixed level, so GEOSYNC_LOG_LEVEL cannot hide test logs; pytest decides what to show.
 log = Logger(__name__, level=LogLevel.DEBUG)
@@ -138,6 +138,49 @@ def test_bz2_is_outdated_if_missing_or_older_than_the_pbf(tmp_path: Path) -> Non
     old = ctx.pbf.path.stat().st_mtime_ns - 1
     os.utime(ctx.bz2.path, ns=(old, old))
     assert ctx.bz2.outdated(ctx.pbf)
+
+
+BBOX = BBox(12.0, 41.0, 13.0, 42.0)
+
+
+def write_area(path: Path) -> None:
+    """
+    A PBF around ``BBOX``: node 1 inside, 2 and 3 outside; way 10 crosses the border
+    (1-2), way 11 is outside (2-3); relations use way 10 (20), node 3 (21), node 1 (22).
+    """
+    mutable = osmium.osm.mutable
+    with osmium.SimpleWriter(str(path)) as writer:
+        for id, location in ((1, (12.5, 41.5)), (2, (13.5, 41.5)), (3, (14.0, 41.5))):
+            writer.add_node(mutable.Node(id=id, location=location))
+        writer.add_way(mutable.Way(id=10, nodes=[1, 2], tags={"highway": "road"}))
+        writer.add_way(mutable.Way(id=11, nodes=[2, 3]))
+        writer.add_relation(mutable.Relation(id=20, members=[("w", 10, "")]))
+        writer.add_relation(mutable.Relation(id=21, members=[("n", 3, "")]))
+        writer.add_relation(mutable.Relation(id=22, members=[("n", 1, "")]))
+
+
+def ids(path: Path) -> list[str]:
+    return [f"{obj.type_str()}{obj.id}" for obj in osmium.FileProcessor(str(path))]
+
+
+def test_bz2_with_bbox_keeps_the_area_and_whole_ways(tmp_path: Path) -> None:
+    ctx = Context("europe/italy/centro", tmp_path, BBOX)
+    write_area(ctx.pbf.path)
+    ctx.bz2.convert_from(ctx.pbf)
+    log.info("Kept in %s: %s", ctx.bz2.path.name, ids(ctx.bz2.path))
+    assert ctx.bz2.path.name == "centro-latest_12_41_13_42.osm.bz2"
+    # node 2 is outside, but way 10 needs it; way 11 and relation 21 are outside
+    assert ids(ctx.bz2.path) == ["n1", "n2", "w10", "r20", "r22"]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [(13, 41, 12, 42), (12, 42, 13, 41), (-181, 41, 13, 42), (12, 41, 13, 91)],
+)
+def test_invalid_bbox(values: tuple[float, float, float, float]) -> None:
+    with pytest.raises(ValueError, match="Invalid bbox") as error:
+        BBox(*values)
+    log.info("Raised as expected: %s", error.value)
 
 
 def test_bz2_from_a_corrupt_pbf_raises_and_writes_nothing(tmp_path: Path) -> None:

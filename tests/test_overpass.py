@@ -1,0 +1,165 @@
+"""Overpass tests. Docker is a fake: no container is started."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from docker.errors import NotFound
+
+from geofabrik_sync.config import OverpassConfig
+from geofabrik_sync.log import Logger, LogLevel
+from geofabrik_sync.overpass import overpass
+from geofabrik_sync.overpass.overpass import CONTAINER, SOURCE_LABEL, VOLUME
+from geofabrik_sync.state import Context
+from tests.test_state import write_pbf
+
+log = Logger(__name__, level=LogLevel.DEBUG)
+
+CONFIG = OverpassConfig(enabled=True, extract="europe/italy/centro", port=8080)
+
+
+class FakeContainer:
+    def __init__(self, docker: "FakeDocker", name: str, **options: Any) -> None:
+        self.docker, self.name, self.options = docker, name, options
+        self.labels: dict[str, str] = options.get("labels", {})
+        self.status = "running"
+
+    def wait(self, timeout: int) -> dict[str, int]:
+        return {"StatusCode": self.docker.init_exit_code}
+
+    def logs(self, tail: int) -> bytes:
+        return b"bzip2 error: read failed"
+
+    def start(self) -> None:
+        self.docker.events.append(f"start {self.name}")
+        self.status = "running"
+
+    def remove(self, force: bool) -> None:
+        self.docker.events.append(f"remove {self.name}")
+        del self.docker.containers_by_name[self.name]
+
+
+class FakeDocker:
+    """The parts of ``docker.DockerClient`` the module uses."""
+
+    def __init__(self) -> None:
+        self.containers_by_name: dict[str, FakeContainer] = {}
+        self.events: list[str] = []
+        self.volume_exists = True
+        self.init_exit_code = 0
+        self.containers, self.volumes = self, self  # client.containers.get(...)
+
+    # client.containers
+    def get(self, name: str) -> Any:
+        if name == VOLUME:  # client.volumes.get(...)
+            if not self.volume_exists:
+                raise NotFound("no volume")
+            return self
+        if name not in self.containers_by_name:
+            raise NotFound("no container")
+        return self.containers_by_name[name]
+
+    def run(self, image: str, name: str, **options: Any) -> FakeContainer:
+        self.events.append(f"run {name}")
+        self.volume_exists = True  # Docker creates a mounted volume if missing
+        container = FakeContainer(self, name, image=image, **options)
+        self.containers_by_name[name] = container
+        return container
+
+    # client.volumes.get(VOLUME).remove(...)
+    def remove(self, force: bool) -> None:
+        self.events.append("remove volume")
+        self.volume_exists = False
+
+
+@pytest.fixture
+def docker(monkeypatch: pytest.MonkeyPatch) -> FakeDocker:
+    fake = FakeDocker()
+    monkeypatch.setattr("docker.from_env", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> Context:
+    ctx = Context("europe/italy/centro", tmp_path)
+    write_pbf(ctx.pbf.path, 4062)
+    ctx.bz2.convert_from(ctx.pbf)
+    return ctx
+
+
+def test_first_run_builds_then_serves(docker: FakeDocker, ctx: Context) -> None:
+    assert overpass.needs_rebuild(ctx)
+    assert overpass.update_overpass(ctx, CONFIG) is True
+    log.info("Docker events: %s", docker.events)
+    assert docker.events == [
+        "remove volume",
+        f"run {CONTAINER}-init",
+        f"remove {CONTAINER}-init",
+        f"run {CONTAINER}",
+    ]
+    serving = docker.containers_by_name[CONTAINER]
+    assert serving.options["ports"] == {"80/tcp": 8080}
+    assert serving.options["volumes"] == {VOLUME: {"bind": "/db", "mode": "rw"}}
+    assert not overpass.needs_rebuild(ctx)
+
+
+def test_init_container_imports_the_bz2_read_only(
+    docker: FakeDocker, ctx: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs: list[dict[str, Any]] = []
+    original = docker.run
+
+    def recording_run(image: str, name: str, **options: Any) -> FakeContainer:
+        runs.append({"image": image, "name": name, **options})
+        return original(image, name, **options)
+
+    monkeypatch.setattr(docker, "run", recording_run)
+    overpass.update_overpass(ctx, CONFIG)
+    init = runs[0]
+    assert init["image"] == "wiktorn/overpass-api"
+    assert init["environment"]["OVERPASS_MODE"] == "init"
+    assert init["environment"]["OVERPASS_PLANET_URL"] == (
+        "file:///input/centro-latest.osm.bz2"
+    )
+    assert init["volumes"][str(ctx.bz2.path.parent)] == {
+        "bind": "/input",
+        "mode": "ro",
+    }
+
+
+def test_same_bz2_does_nothing(docker: FakeDocker, ctx: Context) -> None:
+    overpass.update_overpass(ctx, CONFIG)
+    docker.events.clear()
+    assert overpass.update_overpass(ctx, CONFIG) is False
+    assert docker.events == []
+
+
+def test_stopped_container_is_started(docker: FakeDocker, ctx: Context) -> None:
+    overpass.update_overpass(ctx, CONFIG)
+    docker.containers_by_name[CONTAINER].status = "exited"
+    docker.events.clear()
+    assert overpass.update_overpass(ctx, CONFIG) is False
+    assert docker.events == [f"start {CONTAINER}"]
+
+
+def test_new_bz2_rebuilds(docker: FakeDocker, ctx: Context) -> None:
+    overpass.update_overpass(ctx, CONFIG)
+    old_source = docker.containers_by_name[CONTAINER].labels[SOURCE_LABEL]
+    ctx.bz2.convert_from(ctx.pbf)  # a new conversion
+    assert overpass.needs_rebuild(ctx)
+    docker.events.clear()
+    assert overpass.update_overpass(ctx, CONFIG) is True
+    assert docker.events[:2] == [f"remove {CONTAINER}", "remove volume"]
+    assert docker.containers_by_name[CONTAINER].labels[SOURCE_LABEL] != old_source
+
+
+def test_failed_build_raises_with_the_logs_and_serves_nothing(
+    docker: FakeDocker, ctx: Context
+) -> None:
+    docker.init_exit_code = 1
+    with pytest.raises(RuntimeError, match="exit 1") as error:
+        overpass.update_overpass(ctx, CONFIG)
+    log.info("Raised as expected: %s", error.value)
+    assert "bzip2 error" in str(error.value)
+    assert docker.containers_by_name == {}  # init removed, nothing started
+    assert overpass.needs_rebuild(ctx)  # so the next run tries again

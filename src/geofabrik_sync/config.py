@@ -13,6 +13,7 @@ import yaml
 
 from .log import Logger
 from .shared import normalize_extract
+from .state import BBox
 
 log = Logger(__name__)
 
@@ -59,6 +60,8 @@ class OverpassConfig:
     enabled: bool = False
     extract: str | None = None
     image: str = "wiktorn/overpass-api"
+    port: int = 12345  # on the host, for http://localhost:<port>/api/interpreter
+    bbox: BBox | None = None  # a list of 4 numbers is accepted too
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -67,6 +70,11 @@ class OverpassConfig:
             )
         if self.enabled and not self.extract:
             raise ConfigError("overpass.extract is required when Overpass is enabled")
+        port_ok = isinstance(self.port, int) and not isinstance(self.port, bool)
+        if not (port_ok and 0 < self.port < 65536):
+            raise ConfigError(f"overpass.port must be a TCP port, got {self.port!r}")
+        if self.bbox is not None and not isinstance(self.bbox, BBox):
+            object.__setattr__(self, "bbox", _bbox(self.bbox))
 
 
 @dataclass(frozen=True)
@@ -186,6 +194,20 @@ def _validate_extracts(extracts: Any) -> tuple[str, ...]:
             )
         zones[zone] = extract
     return tuple(zones.values())
+
+
+def _bbox(value: Any) -> BBox:
+    numbers = isinstance(value, (list, tuple)) and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) for v in value
+    )
+    if not numbers or len(value) != 4:
+        raise ConfigError(
+            f"overpass.bbox must be [min_lon, min_lat, max_lon, max_lat], got {value!r}"
+        )
+    try:
+        return BBox(*map(float, value))
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
 
 
 def _section(data: dict[Any, Any], name: str, known: frozenset[str]) -> dict[str, Any]:

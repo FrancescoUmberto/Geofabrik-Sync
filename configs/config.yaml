@@ -18,5 +18,7 @@ history:
 overpass:
   enabled: false              # if true, the extract is also kept as {zone}-latest.osm.bz2
   image: wiktorn/overpass-api
+  port: 12345                 # Overpass answers on http://localhost:12345/api/interpreter
   extract: <continent>/<country>  # must be one of `extracts`; Overpass loads a single extract
+  bbox:                       # optional [min_lon, min_lat, max_lon, max_lat]: only this area
   use_local_diffs: true       # point OVERPASS_DIFF_URL at the local replication mirror

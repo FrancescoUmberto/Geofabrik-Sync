@@ -7,6 +7,7 @@ import pytest
 
 from geofabrik_sync.config import Config, ConfigError, OverpassConfig, RecoveryConfig
 from geofabrik_sync.log import Logger, LogLevel
+from geofabrik_sync.state import BBox
 
 log = Logger(__name__, level=LogLevel.DEBUG)
 
@@ -193,6 +194,11 @@ def test_only_the_overpass_extract_is_converted_to_bz2() -> None:
     assert not disabled.converts_to_bz2(CENTRO)
 
 
+def test_load_overpass_bbox(tmp_path: Path) -> None:
+    text = MINIMAL + "overpass: {bbox: [14.15, 40.8, 14.35, 40.9]}\n"
+    assert load(tmp_path, text).overpass.bbox == BBox(14.15, 40.8, 14.35, 40.9)
+
+
 def test_load_overpass_section(tmp_path: Path) -> None:
     text = (
         "data_dir: osm\nextracts: [europe/italy/centro]\n"
@@ -208,6 +214,10 @@ def test_load_overpass_section(tmp_path: Path) -> None:
         ("overpass: {enabled: yes please}", "must be true or false"),
         ("overpass: {convert_pbf: true}", "unknown overpass setting"),
         ("overpass: []", "overpass must be a mapping"),
+        ("overpass: {bbox: [14, 40, 15]}", "must be \\[min_lon"),
+        ("overpass: {bbox: [14, 40, 15, true]}", "must be \\[min_lon"),
+        ("overpass: {bbox: 14 40 15 41}", "must be \\[min_lon"),
+        ("overpass: {bbox: [15, 40, 14, 41]}", "Invalid bbox"),
     ],
 )
 def test_load_invalid_overpass_section(
