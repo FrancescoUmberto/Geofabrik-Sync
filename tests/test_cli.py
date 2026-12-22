@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 import requests
 
-from geofabrik_sync import cli
-from geofabrik_sync.config import Config
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import ReplicationState
-from geofabrik_sync.sync import Action, Result
+from geosync import cli
+from geosync.config import Config
+from geosync.log import Logger, LogLevel
+from geosync.state import ReplicationState
+from geosync.sync import Action, Result
 
 log = Logger(__name__, level=LogLevel.DEBUG)
 
@@ -54,13 +54,13 @@ def config_file(tmp_path: Path) -> Path:
 
 
 def run(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
-    """Run ``geofabrik-sync`` with ``args``; return its exit code."""
-    monkeypatch.setattr(sys, "argv", ["geofabrik-sync", *args])
+    """Run ``geosync`` with ``args``; return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["geosync", *args])
     try:
         code = cli.main()
     except SystemExit as e:  # raised by argparse
         code = int(e.code or 0)
-    log.info("geofabrik-sync %s -> exit %d", " ".join(args), code)
+    log.info("geosync %s -> exit %d", " ".join(args), code)
     return code
 
 

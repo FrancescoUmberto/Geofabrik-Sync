@@ -11,9 +11,9 @@ import osmium
 import pytest
 import requests
 
-from geofabrik_sync.geofabrik import updater
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import Context, ReplicationState
+from geosync.geofabrik import updater
+from geosync.log import Logger, LogLevel
+from geosync.state import Context, ReplicationState
 from tests.test_state import list_files, write_pbf
 
 log = Logger(__name__, level=LogLevel.DEBUG)
@@ -87,7 +87,7 @@ def test_update_reaches_the_remote_position(
     max_size: float,
     rounds: int,
 ) -> None:
-    caplog.set_level("INFO", logger="geofabrik_sync.geofabrik.updater")
+    caplog.set_level("INFO", logger="geosync.geofabrik.updater")
     monkeypatch.setattr(updater, "MAX_DIFF_SIZE", max_size)
     assert update(ctx) == REMOTE
     assert ctx.pbf.replication_state() == REMOTE

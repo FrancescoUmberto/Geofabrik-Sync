@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.shared import atomic_write, download_url, state_url, updates_url
+from geosync.log import Logger, LogLevel
+from geosync.shared import atomic_write, download_url, state_url, updates_url
 
 log = Logger(__name__, level=LogLevel.DEBUG)
 

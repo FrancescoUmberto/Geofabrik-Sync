@@ -1,5 +1,5 @@
 """
-Command line interface: ``geofabrik-sync check|update --config FILE``.
+Command line interface: ``geosync check|update --config FILE``.
 
 Results go to stdout, logs to stderr. Exit codes: 0 if every extract succeeded, 1 if
 at least one failed, 2 if the arguments or the configuration are invalid.

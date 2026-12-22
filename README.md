@@ -1,29 +1,186 @@
+# geosync
 
-### Features
----
-This project is built on pyosmium. The project value is everything around: scheduling, recovery, history, and Overpass.  
+Keep [Geofabrik](https://download.geofabrik.de/) OpenStreetMap extracts (`.osm.pbf`) up to date, and optionally serve one of them through a local [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API).
 
-For the update, Geofabrik offers the **diffs** mechanism that allows to just update the file without needing to re-download the entire file. The version of the local file is read from the header of the PBF itself. Each extract is stored in `data_dir` as `{zone}-latest.osm.pbf` (e.g. `centro-latest.osm.pbf` for `europe/italy/centro`): to reuse a file you already have, rename it accordingly.
+It works as a command line tool and as a Python library. Each run brings every configured extract to the latest version published by Geofabrik:
 
-Diffs can be applied to the already downloaded file using osmium. If the file is corrupted, the entire PBF will be automatically downloaded:
-- An interrupted write (prevent it by writing to a temp file and renaming it into place);
-- A break in the diff sequence, or falling so far behind that a full download is cheaper;
-- Geofabrik changing an extract's boundary, after which you have to re-download.
+- **Diffs, not downloads.** An extract that is a little behind is updated with Geofabrik's daily diffs, applied with [pyosmium](https://osmcode.org/pyosmium/). The whole file is downloaded only the first time, or when diffs cannot be used.
+- **No state file.** The version of a local extract is read from the header of the PBF itself.
+- **Safe writes.** Every file is written next to its final path and renamed into place only when complete, so an interrupted run never leaves a broken file.
+- **Recovery.** A corrupted file, a missing diff or an extract too far behind lead to a full download.
+- **Overpass.** One extract, optionally cut to a bounding box, can be served by the [`wiktorn/overpass-api`](https://github.com/wiktorn/Overpass-API) Docker image, rebuilt whenever the extract changes.
 
-It also offers the **history** that can be:
-1. **Diff snapshots** to reconstruct any data.
-2. **History files**: store all the object versions inside a single file and it is possible to extract the state given a specific date. (Preferred solution)
+## Requirements
 
-### Components
----
-The entire service can be exploited using the CLI or as a library in Python.
+- Python 3.12 or later.
+- [Docker](https://docs.docker.com/get-docker/), only to run Overpass.
 
-1. **Ingestion**: checks for updates using a given frequency (once a day, week, and so on).
-2. **Scheduling.** Geofabrik publishes diffs daily, so checking more often than once a day gains nothing. A systemd timer that runs a one-shot `geofabrik-sync update` is more robust than a scheduler loop inside your process.
-3. **Update**: updates the existing file(s) using the downloaded diff(s). The tool downloads diffs into a local replication folder (`state.txt` plus the `000/000/xxx.osc.gz` layout) and points both pyosmium and `OVERPASS_DIFF_URL` at it. You get one download, one source of truth, and the container needs no special handling.
-4. **Overpass**: start the `wiktorn/overpass-api` container with the specified extracted file. Furthermore, the image and its execution can automatically update the file by passing the DIFF_URL as a parameter of the container.  
-   Perhaps, Overpass does not use PBF files so it will be necessary to run a conversion routine before starting the container, using the specific parameter (`OVERPASS_PLANET_PREPROCESS`).
+## Installation
 
-### License
----
-The project can be release with any license (MIT, GPL) if any Geofabrik data is not included inside the repository.
+From the repository:
+
+```bash
+pip install git+https://github.com/FrancescoUmberto/Geofabrik-Sync.git
+```
+
+This installs the `geosync` command and the `geosync` package.
+
+## Quick start
+
+1. Write a configuration file, e.g. `osm.yaml`:
+
+   ```yaml
+   data_dir: data              # relative to this file
+   extracts:
+     - europe/italy/centro     # Geofabrik paths, as in their download URLs
+     - europe/monaco
+   ```
+
+2. See what an update would do, without changing anything:
+
+   ```bash
+   geosync check --config osm.yaml
+   ```
+
+   ```
+   europe/italy/centro: full download (local sequence: none)
+   europe/monaco: full download (local sequence: none)
+   ```
+
+3. Update:
+
+   ```bash
+   geosync update --config osm.yaml
+   ```
+
+   The first run downloads each extract to `data/{zone}-latest.osm.pbf` (e.g. `data/centro-latest.osm.pbf`). Later runs apply only the new diffs, or do nothing if the files are up to date.
+
+Results go to standard output, one line per extract; logs go to standard error. The exit code is `0` if every extract succeeded, `1` if at least one failed (the others are still updated), `2` if the arguments or the configuration are invalid.
+
+Set `GEOSYNC_LOG_LEVEL=DEBUG` (or `WARNING`, `ERROR`) to change how much is logged. In a terminal, downloads show a progress bar.
+
+## Configuration
+
+`configs/config.yaml` is a template with every setting. Unknown settings are rejected, so a typo does not go unnoticed.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `data_dir` | required | Folder for all the files. A relative path is relative to the configuration file. |
+| `extracts` | required | Geofabrik paths of the extracts, e.g. `europe/italy` or `europe/italy/centro`. Two extracts cannot share the last segment of their path, since files are named after it. |
+| `recovery.max_lag_days` | `30` | If the local file is further behind than this, it is downloaded again instead of applying many diffs. |
+| `recovery.full_download_on_corruption` | `true` | Download again a file that cannot be read. If `false`, the extract fails and the file is left as it is. |
+| `overpass.enabled` | `false` | Serve `overpass.extract` with Overpass. If set back to `false`, the next `update` stops it. |
+| `overpass.extract` | | The extract to serve; it must be one of `extracts`. |
+| `overpass.bbox` | whole extract | `[min_lon, min_lat, max_lon, max_lat]`: serve only this area. |
+| `overpass.port` | `12345` | Overpass answers on `http://localhost:<port>/api/interpreter`. |
+| `overpass.image` | `wiktorn/overpass-api` | Docker image. |
+
+The `update` and `history` sections and `overpass.use_local_diffs` are accepted but not used yet: they belong to planned features.
+
+### Reusing a file you already have
+
+Each extract is stored as `{zone}-latest.osm.pbf`, where `zone` is the last segment of its path. A file with another name is not used: rename it (e.g. `centro-261217.osm.pbf` to `centro-latest.osm.pbf`) and the next run will update it with diffs instead of downloading it. If such a file is found, the log says so.
+
+## How an update is decided
+
+For each extract, the local position (read from the PBF header) is compared with the latest one published by Geofabrik:
+
+| Situation | Action |
+|---|---|
+| No local file, or no position in its header | full download |
+| Local file unreadable | full download (see `full_download_on_corruption`) |
+| Same position as Geofabrik | nothing |
+| Behind by more than `max_lag_days` | full download |
+| Otherwise | apply the diffs |
+
+While applying diffs:
+
+| Problem | Action |
+|---|---|
+| A diff or the file is corrupted | full download (see `full_download_on_corruption`) |
+| The next diff is missing on Geofabrik, 1 or 2 diffs behind | fail and retry on the next run: diffs are usually published shortly after |
+| The next diff is missing, 3 or more diffs behind | full download, since a diff cannot be skipped |
+| Network or other errors | fail and retry on the next run; the file is left as it is |
+
+## Overpass
+
+With `overpass.enabled: true`, every `update` also does the following for `overpass.extract`:
+
+1. **Conversion.** Overpass imports OSM XML compressed with bzip2, so the PBF is converted to `{zone}-latest.osm.bz2`. With a `bbox`, the file is `{zone}-latest_{bbox}.osm.bz2` and holds only the nodes in the area, the ways using them (whole, so their geometry stays complete) and the relations using either, like the `complete_ways` strategy of `osmium extract`. The conversion runs again whenever the PBF is newer than the BZ2.
+2. **Database.** When the BZ2 changes, the Overpass database is built again from it in a temporary container, then the `geosync-overpass` container serves it. The database lives in the Docker volume `geosync-overpass-db`.
+3. **Service.** The container restarts after a crash or a reboot. If it was stopped, `update` starts it again.
+
+Overpass is not updated with diffs: it is rebuilt from the BZ2. During a rebuild it does not answer. Some measurements on `europe/italy/sud` (70 million objects), on a laptop with a Docker VM of 2 CPUs and 2 GB of memory:
+
+| | Conversion | Database build |
+|---|---|---|
+| Whole extract | about 7 minutes, 800 MB | about 13 minutes, 5.8 GB |
+| A city-sized bbox | about 4 minutes, 11 MB | about 20 seconds |
+
+A bbox therefore makes rebuilds much cheaper; with a whole region, a weekly update is more sensible than a daily one.
+
+A query, once Overpass is running (Overpass wants the bbox as south, west, north, east):
+
+```bash
+curl http://localhost:12345/api/interpreter --data-urlencode 'data=
+[out:json];
+node["amenity"="cafe"](41.11707,16.85011,41.12993,16.87757);
+out count;
+'
+```
+
+## Scheduling
+
+Geofabrik publishes diffs once a day, so running more often gains nothing. Run `geosync update` from a scheduler, e.g. a systemd timer or a cron job:
+
+```cron
+30 6 * * * geosync update --config /srv/osm/osm.yaml
+```
+
+## Use as a library
+
+Everything in `geosync.__all__` is the public API; the other modules are internal and may change. The package is typed (`py.typed`).
+
+```python
+import logging
+from pathlib import Path
+
+from geosync import BBox, Config, OverpassConfig, check, update
+
+# The library logs, but never configures logging: the application does.
+logging.basicConfig(level=logging.INFO)
+
+config = Config(
+    data_dir=Path("/srv/osm"),
+    extracts=("europe/italy/sud",),
+    overpass=OverpassConfig(  # optional
+        enabled=True,
+        extract="europe/italy/sud",
+        bbox=BBox(16.85011, 41.11707, 16.87757, 41.12993),
+    ),
+)
+# or: config = Config.load_config("osm.yaml")
+
+for result in update(config):  # check(config) tells what update would do
+    if result.action is None:  # it failed
+        print(f"{result.extract}: failed ({result.error})")
+    else:
+        print(f"{result.extract}: {result.action.value}")
+```
+
+`update` never raises for a single extract: each `Result` carries either the action done and the local position, or the error. An invalid configuration raises `ConfigError`.
+
+## Development
+
+The project uses [uv](https://docs.astral.sh/uv/):
+
+```bash
+make test        # uv run pytest
+make check-all   # format, lint (ruff), type check (mypy --strict), test
+```
+
+Tests need no network and no Docker: downloads and Docker are replaced by fakes, and diffs are served by a local HTTP server.
+
+## Data and license
+
+OpenStreetMap data is © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright). This tool downloads it from Geofabrik; no data is included in this repository or in the package, and none should be committed.

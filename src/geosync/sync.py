@@ -19,6 +19,8 @@ MAX_MISSING_DIFFS = 3  # if the next diff is missing, wait until this many are d
 
 
 class Action(Enum):
+    """What was done to an extract, or would be done by ``check``."""
+
     UP_TO_DATE = "up to date"
     APPLY_DIFFS = "apply diffs"
     FULL_DOWNLOAD = "full download"

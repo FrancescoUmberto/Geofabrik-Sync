@@ -19,9 +19,9 @@ from ..state import Context
 
 log = Logger(__name__)
 
-CONTAINER = "geofabrik-sync-overpass"
-VOLUME = "geofabrik-sync-overpass-db"  # a Docker volume: no root-owned files on disk
-SOURCE_LABEL = "geofabrik-sync.source"
+CONTAINER = "geosync-overpass"
+VOLUME = "geosync-overpass-db"  # a Docker volume: no root-owned files on disk
+SOURCE_LABEL = "geosync.source"
 # Lower than the image default (16): with 16, a 2 GB Docker VM runs out of memory
 # while importing a whole region such as europe/italy/sud.
 FLUSH_SIZE = "4"

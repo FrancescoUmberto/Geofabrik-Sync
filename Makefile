@@ -1,11 +1,11 @@
-.PHONY: run test test-log lint format typecheck check-all
+.PHONY: run test test-log lint format typecheck check-all docs
 
 LOG_LEVEL ?= DEBUG
 ARGS ?=
 CONFIG ?= configs/italy.yaml
 
 run:        ## Run the project CLI
-	uv run geofabrik-sync check --config $(CONFIG)
+	uv run geosync check --config $(CONFIG)
 
 test:       ## Run tests
 	uv run pytest $(ARGS)
@@ -23,3 +23,6 @@ typecheck:  ## Type-check
 	uv run mypy src
 
 check-all: format lint typecheck test  ## Run all quality checks
+
+docs:       ## Build the documentation into docs/_build/html (warnings are errors)
+	uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html

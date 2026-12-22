@@ -1,5 +1,5 @@
 """
-Custom logger for geofabrik-sync.
+Custom logger for geosync.
 
 - LOG LEVEL is INFO by default. The environment variable GEOSYNC_LOG_LEVEL overrides
   it, and the ``level`` argument of ``Logger`` overrides both.

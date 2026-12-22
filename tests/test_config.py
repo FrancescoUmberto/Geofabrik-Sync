@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 
-from geofabrik_sync.config import Config, ConfigError, OverpassConfig, RecoveryConfig
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import BBox
+from geosync.config import Config, ConfigError, OverpassConfig, RecoveryConfig
+from geosync.log import Logger, LogLevel
+from geosync.state import BBox
 
 log = Logger(__name__, level=LogLevel.DEBUG)
 
@@ -160,7 +160,7 @@ def test_planned_sections_warn_only_if_enabled(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, enabled: str, warnings: int
 ) -> None:
     # Explicit level, so GEOSYNC_LOG_LEVEL cannot hide the warning.
-    caplog.set_level(logging.WARNING, logger="geofabrik_sync.config")
+    caplog.set_level(logging.WARNING, logger="geosync.config")
     load(tmp_path, MINIMAL + f"history: {{enabled: {enabled}}}\n")
     messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert len(messages) == warnings

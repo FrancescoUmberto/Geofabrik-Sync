@@ -6,11 +6,11 @@ from typing import Any
 import pytest
 from docker.errors import DockerException, NotFound
 
-from geofabrik_sync.config import OverpassConfig
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.overpass import overpass
-from geofabrik_sync.overpass.overpass import CONTAINER, SOURCE_LABEL, VOLUME
-from geofabrik_sync.state import Context
+from geosync.config import OverpassConfig
+from geosync.log import Logger, LogLevel
+from geosync.overpass import overpass
+from geosync.overpass.overpass import CONTAINER, SOURCE_LABEL, VOLUME
+from geosync.state import Context
 from tests.test_state import write_pbf
 
 log = Logger(__name__, level=LogLevel.DEBUG)

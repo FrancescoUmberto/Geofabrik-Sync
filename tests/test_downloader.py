@@ -8,9 +8,9 @@ from typing import Any
 import pytest
 import requests
 
-from geofabrik_sync.geofabrik import downloader
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import Context, ReplicationState
+from geosync.geofabrik import downloader
+from geosync.log import Logger, LogLevel
+from geosync.state import Context, ReplicationState
 from tests.test_state import GEOFABRIK_STATE, POSITION
 
 log = Logger(__name__, level=LogLevel.DEBUG)

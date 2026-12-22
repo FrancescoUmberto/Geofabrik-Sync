@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 import requests
 
-from geofabrik_sync import sync
-from geofabrik_sync.config import Config, OverpassConfig, RecoveryConfig
-from geofabrik_sync.geofabrik.updater import UpdateError
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import BBox, Context, ReplicationState
-from geofabrik_sync.sync import Action, Result
+from geosync import sync
+from geosync.config import Config, OverpassConfig, RecoveryConfig
+from geosync.geofabrik.updater import UpdateError
+from geosync.log import Logger, LogLevel
+from geosync.state import BBox, Context, ReplicationState
+from geosync.sync import Action, Result
 from tests.test_state import POSITION, write_pbf
 
 log = Logger(__name__, level=LogLevel.DEBUG)
@@ -289,7 +289,7 @@ def test_failed_conversion_fails_the_extract_but_keeps_the_pbf(
     def disk_full(self: object, pbf: object) -> None:
         raise OSError("No space left on device")
 
-    monkeypatch.setattr("geofabrik_sync.state.BZ2.convert_from", disk_full)
+    monkeypatch.setattr("geosync.state.BZ2.convert_from", disk_full)
     centro, sud = run_with_overpass(tmp_path)
     assert isinstance(centro.error, OSError)
     assert sud.error is None
@@ -348,7 +348,7 @@ def test_check_reports_an_overpass_rebuild(
     write_pbf(ctx.pbf.path, POSITION.sequence)
     ctx.bz2.convert_from(ctx.pbf)
     geofabrik.overpass_outdated = outdated
-    caplog.set_level(logging.INFO, logger="geofabrik_sync.sync")
+    caplog.set_level(logging.INFO, logger="geosync.sync")
     run_with_overpass(tmp_path, dry_run=True)
     assert ("would rebuild Overpass" in caplog.text) == outdated
     assert not any(call.startswith("overpass") for call in geofabrik.calls)

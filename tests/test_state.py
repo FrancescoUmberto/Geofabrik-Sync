@@ -6,8 +6,8 @@ from pathlib import Path
 import osmium
 import pytest
 
-from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import PBF, BBox, Context, ReplicationState
+from geosync.log import Logger, LogLevel
+from geosync.state import PBF, BBox, Context, ReplicationState
 
 # Fixed level, so GEOSYNC_LOG_LEVEL cannot hide test logs; pytest decides what to show.
 log = Logger(__name__, level=LogLevel.DEBUG)
