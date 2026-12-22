@@ -17,7 +17,8 @@ from .shared import normalize_extract
 log = Logger(__name__)
 
 # Accepted in the YAML file but not read yet: their features are not implemented.
-PLANNED_SECTIONS = frozenset({"update", "history", "overpass"})
+PLANNED_SECTIONS = frozenset({"update", "history"})
+PLANNED_OVERPASS_SETTINGS = frozenset({"use_local_diffs"})
 
 
 class ConfigError(ValueError):
@@ -49,6 +50,26 @@ class RecoveryConfig:
 
 
 @dataclass(frozen=True)
+class OverpassConfig:
+    """
+    The Overpass instance. When enabled, its extract is also kept as a BZ2 file,
+    the format Overpass imports.
+    """
+
+    enabled: bool = False
+    extract: str | None = None
+    image: str = "wiktorn/overpass-api"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ConfigError(
+                f"overpass.enabled must be true or false, got {self.enabled!r}"
+            )
+        if self.enabled and not self.extract:
+            raise ConfigError("overpass.extract is required when Overpass is enabled")
+
+
+@dataclass(frozen=True)
 class Config:
     """
     Valid settings: if a ``Config`` exists, the rest of the code can trust it.
@@ -63,12 +84,26 @@ class Config:
     data_dir: Path
     extracts: tuple[str, ...]
     recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
+    overpass: OverpassConfig = field(default_factory=OverpassConfig)
 
     def __post_init__(self) -> None:
         if self.data_dir.exists() and not self.data_dir.is_dir():
             raise ConfigError(f"data_dir must be a folder, not a file: {self.data_dir}")
         # The class is frozen, so this is the way to replace a field here.
         object.__setattr__(self, "extracts", _validate_extracts(self.extracts))
+        overpass = self.overpass
+        if (
+            overpass.enabled
+            and normalize_extract(overpass.extract or "") not in self.extracts
+        ):
+            raise ConfigError(
+                f"overpass.extract must be one of the extracts, got {overpass.extract}"
+            )
+
+    def converts_to_bz2(self, extract: str) -> bool:
+        """Whether ``extract`` is also kept as BZ2: only the one Overpass loads."""
+        overpass = self.overpass
+        return overpass.enabled and normalize_extract(overpass.extract or "") == extract
 
     @classmethod
     def load_config(cls, path: Path | str) -> "Config":
@@ -99,13 +134,10 @@ class Config:
         if not isinstance(data["data_dir"], str):
             raise ConfigError(f"data_dir must be a path, got {data['data_dir']!r}")
 
-        # An empty ``recovery:`` section is None, and means "use the defaults".
-        recovery = data.get("recovery")
-        if recovery is None:
-            recovery = {}
-        if not isinstance(recovery, dict):
-            raise ConfigError(f"recovery must be a mapping, got {recovery!r}")
-        _reject_unknown_keys(recovery, _field_names(RecoveryConfig), "recovery setting")
+        recovery = _section(data, "recovery", _field_names(RecoveryConfig))
+        overpass = _section(
+            data, "overpass", _field_names(OverpassConfig) | PLANNED_OVERPASS_SETTINGS
+        )
 
         for name in sorted(PLANNED_SECTIONS):
             section = data.get(name)
@@ -116,6 +148,13 @@ class Config:
             data_dir=(base_dir / Path(data["data_dir"]).expanduser()).resolve(),
             extracts=data["extracts"],
             recovery=RecoveryConfig(**recovery),
+            overpass=OverpassConfig(
+                **{
+                    k: v
+                    for k, v in overpass.items()
+                    if k not in PLANNED_OVERPASS_SETTINGS
+                }
+            ),
         )
 
 
@@ -149,7 +188,18 @@ def _validate_extracts(extracts: Any) -> tuple[str, ...]:
     return tuple(zones.values())
 
 
-def _field_names(cls: type[Config] | type[RecoveryConfig]) -> frozenset[str]:
+def _section(data: dict[Any, Any], name: str, known: frozenset[str]) -> dict[str, Any]:
+    """The settings of section ``name``; an empty or missing one means the defaults."""
+    section = data.get(name)
+    if section is None:
+        return {}
+    if not isinstance(section, dict):
+        raise ConfigError(f"{name} must be a mapping, got {section!r}")
+    _reject_unknown_keys(section, known, f"{name} setting")
+    return section
+
+
+def _field_names(cls: type) -> frozenset[str]:
     return frozenset(f.name for f in fields(cls))
 
 

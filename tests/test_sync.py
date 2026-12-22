@@ -1,5 +1,7 @@
 """Orchestrator tests. Download and diffs are fakes: they have their own tests."""
 
+import os
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -7,7 +9,7 @@ import pytest
 import requests
 
 from geofabrik_sync import sync
-from geofabrik_sync.config import Config, RecoveryConfig
+from geofabrik_sync.config import Config, OverpassConfig, RecoveryConfig
 from geofabrik_sync.geofabrik.updater import UpdateError
 from geofabrik_sync.log import Logger, LogLevel
 from geofabrik_sync.state import Context, ReplicationState
@@ -196,3 +198,76 @@ def test_check_reports_without_changing_anything(
     assert geofabrik.calls == []
     assert pbf.read_bytes() == before
     assert list(tmp_path.iterdir()) == [pbf]
+
+
+# --- BZ2 for Overpass ------------------------------------------------------------
+
+OVERPASS = OverpassConfig(enabled=True, extract=CENTRO)
+
+
+def run_with_overpass(folder: Path, dry_run: bool = False) -> list[Result]:
+    config = Config(folder, (CENTRO, SUD), overpass=OVERPASS)
+    results = sync.check(config) if dry_run else sync.update(config)
+    log.info("Results: %r", results)
+    return results
+
+
+def hours_ago(path: Path, hours: int) -> int:
+    """Set the modification time of ``path`` to ``hours`` ago; return it."""
+    mtime = time.time_ns() - hours * 3600 * 10**9
+    os.utime(path, ns=(mtime, mtime))
+    return mtime
+
+
+def test_bz2_is_converted_only_for_the_overpass_extract(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    run_with_overpass(tmp_path)
+    assert sorted(p.name for p in tmp_path.glob("*.bz2")) == ["centro-latest.osm.bz2"]
+
+
+@pytest.mark.parametrize("pbf_offset", [-1, 0])  # behind (diffs) or up to date
+def test_bz2_follows_the_pbf(
+    geofabrik: FakeGeofabrik, tmp_path: Path, pbf_offset: int
+) -> None:
+    ctx = Context(CENTRO, tmp_path)
+    write_pbf(ctx.pbf.path, POSITION.sequence + pbf_offset)
+    ctx.bz2.convert_from(ctx.pbf)
+    hours_ago(ctx.pbf.path, 2)
+    converted_at = hours_ago(ctx.bz2.path, 1)  # converted after the PBF
+    run_with_overpass(tmp_path)
+    reconverted = ctx.bz2.path.stat().st_mtime_ns != converted_at
+    assert reconverted == (pbf_offset < 0)
+
+
+def test_missing_or_older_bz2_is_converted_even_if_the_pbf_is_up_to_date(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    ctx = Context(CENTRO, tmp_path)
+    write_pbf(ctx.pbf.path, POSITION.sequence)
+    run_with_overpass(tmp_path)  # missing, e.g. Overpass just enabled
+    assert ctx.bz2.exists()
+
+    hours_ago(ctx.bz2.path, 1)  # e.g. the PBF changed, then the conversion failed
+    run_with_overpass(tmp_path)
+    assert not ctx.bz2.outdated(ctx.pbf)
+    assert geofabrik.calls == ["download sud"]  # the Centro PBF is never touched
+
+
+def test_failed_conversion_fails_the_extract_but_keeps_the_pbf(
+    geofabrik: FakeGeofabrik, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(self: object, pbf: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("geofabrik_sync.state.BZ2.convert_from", disk_full)
+    centro, sud = run_with_overpass(tmp_path)
+    assert isinstance(centro.error, OSError)
+    assert sud.error is None
+    assert Context(CENTRO, tmp_path).local_state() == POSITION
+
+
+def test_check_does_not_convert(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
+    write_pbf(Context(CENTRO, tmp_path).pbf.path, POSITION.sequence)
+    run_with_overpass(tmp_path, dry_run=True)
+    assert list(tmp_path.glob("*.bz2")) == []

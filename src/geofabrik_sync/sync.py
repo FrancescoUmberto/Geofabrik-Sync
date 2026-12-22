@@ -69,6 +69,11 @@ def _sync(extract: str, config: Config, dry_run: bool) -> Result:
             if action is Action.FULL_DOWNLOAD:
                 download_pbf_file(ctx)
             local = ctx.local_state()
+        if config.converts_to_bz2(extract) and ctx.bz2.outdated(ctx.pbf):
+            if dry_run:
+                log.info("%s: would convert to BZ2", extract)
+            else:
+                ctx.bz2.convert_from(ctx.pbf)
         return Result(extract, action, local)
     except Exception as e:
         log.error("%s: failed", extract, exc_info=True)

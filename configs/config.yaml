@@ -16,8 +16,7 @@ history:
   mode: history_file          # history_file (preferred) | diff_snapshots
 
 overpass:
-  enabled: false
+  enabled: false              # if true, the extract is also kept as {zone}-latest.osm.bz2
   image: wiktorn/overpass-api
   extract: <continent>/<country>  # must be one of `extracts`; Overpass loads a single extract
-  convert_pbf: true           # convert PBF before loading, via OVERPASS_PLANET_PREPROCESS
   use_local_diffs: true       # point OVERPASS_DIFF_URL at the local replication mirror

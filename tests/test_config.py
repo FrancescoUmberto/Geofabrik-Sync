@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from geofabrik_sync.config import Config, ConfigError, RecoveryConfig
+from geofabrik_sync.config import Config, ConfigError, OverpassConfig, RecoveryConfig
 from geofabrik_sync.log import Logger, LogLevel
 
 log = Logger(__name__, level=LogLevel.DEBUG)
@@ -160,10 +160,61 @@ def test_planned_sections_warn_only_if_enabled(
 ) -> None:
     # Explicit level, so GEOSYNC_LOG_LEVEL cannot hide the warning.
     caplog.set_level(logging.WARNING, logger="geofabrik_sync.config")
-    load(tmp_path, MINIMAL + f"overpass: {{enabled: {enabled}}}\n")
+    load(tmp_path, MINIMAL + f"history: {{enabled: {enabled}}}\n")
     messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert len(messages) == warnings
-    assert all("overpass" in message for message in messages)
+    assert all("history" in message for message in messages)
+
+
+# --- overpass --------------------------------------------------------------------
+
+CENTRO = "europe/italy/centro"
+
+
+@pytest.mark.parametrize(
+    ("extract", "message"),
+    [
+        (None, "overpass.extract is required"),
+        ("europe/italy/sud", "one of the extracts"),
+    ],
+)
+def test_invalid_overpass(extract: str | None, message: str) -> None:
+    with pytest.raises(ConfigError, match=message) as error:
+        Config(DATA_DIR, (CENTRO,), overpass=OverpassConfig(True, extract))
+    log.info("Raised as expected: %s", error.value)
+
+
+def test_only_the_overpass_extract_is_converted_to_bz2() -> None:
+    overpass = OverpassConfig(enabled=True, extract="/europe/italy/centro/")
+    config = Config(DATA_DIR, (CENTRO, "europe/italy/sud"), overpass=overpass)
+    assert config.converts_to_bz2(CENTRO)
+    assert not config.converts_to_bz2("europe/italy/sud")
+    disabled = dataclasses.replace(config, overpass=OverpassConfig(extract=CENTRO))
+    assert not disabled.converts_to_bz2(CENTRO)
+
+
+def test_load_overpass_section(tmp_path: Path) -> None:
+    text = (
+        "data_dir: osm\nextracts: [europe/italy/centro]\n"
+        "overpass: {enabled: true, extract: europe/italy/centro,"
+        " use_local_diffs: true}\n"
+    )
+    assert load(tmp_path, text).overpass == OverpassConfig(enabled=True, extract=CENTRO)
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        ("overpass: {enabled: yes please}", "must be true or false"),
+        ("overpass: {convert_pbf: true}", "unknown overpass setting"),
+        ("overpass: []", "overpass must be a mapping"),
+    ],
+)
+def test_load_invalid_overpass_section(
+    tmp_path: Path, section: str, message: str
+) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load(tmp_path, MINIMAL + section + "\n")
 
 
 # --- configs/config.yaml, the template users copy --------------------------------

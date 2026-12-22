@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import osmium
 import pytest
 
 from geofabrik_sync.log import Logger, LogLevel
-from geofabrik_sync.state import Context, ReplicationState
+from geofabrik_sync.state import PBF, Context, ReplicationState
 
 # Fixed level, so GEOSYNC_LOG_LEVEL cannot hide test logs; pytest decides what to show.
 log = Logger(__name__, level=LogLevel.DEBUG)
@@ -109,6 +110,43 @@ def test_local_state_comes_from_the_pbf_header(
     result = ctx.local_state()
     log.info("local_state() -> %r", result)
     assert result == expected
+
+
+def test_bz2_has_the_content_of_the_pbf_without_its_position(tmp_path: Path) -> None:
+    ctx = Context("europe/italy/centro", tmp_path)
+    write_pbf(ctx.pbf.path, 4062)
+    ctx.bz2.convert_from(ctx.pbf)
+    nodes = [
+        (n.id, n.location.lon, n.location.lat)
+        for n in osmium.FileProcessor(str(ctx.bz2.path))
+        if isinstance(n, osmium.osm.Node)
+    ]
+    log.info("Nodes in %s: %s", ctx.bz2.path.name, nodes)
+    assert nodes == [(1, 12.5, 41.9)]
+    assert PBF(ctx.bz2.path).replication_state() is None  # XML has no header
+    assert list_files(tmp_path) == ["centro-latest.osm.bz2", "centro-latest.osm.pbf"]
+
+
+def test_bz2_is_outdated_if_missing_or_older_than_the_pbf(tmp_path: Path) -> None:
+    ctx = Context("europe/italy/centro", tmp_path)
+    write_pbf(ctx.pbf.path, 4062)
+    assert ctx.bz2.outdated(ctx.pbf)  # missing
+    ctx.bz2.convert_from(ctx.pbf)
+    assert not ctx.bz2.outdated(ctx.pbf)  # converted after the PBF
+    os.utime(ctx.pbf.path)  # the PBF changes again
+    ctx.bz2.path.touch()
+    old = ctx.pbf.path.stat().st_mtime_ns - 1
+    os.utime(ctx.bz2.path, ns=(old, old))
+    assert ctx.bz2.outdated(ctx.pbf)
+
+
+def test_bz2_from_a_corrupt_pbf_raises_and_writes_nothing(tmp_path: Path) -> None:
+    ctx = Context("europe/italy/centro", tmp_path)
+    ctx.pbf.path.write_bytes(b"garbage")
+    with pytest.raises(RuntimeError) as error:
+        ctx.bz2.convert_from(ctx.pbf)
+    log.info("Raised as expected: %s", error.value)
+    assert list_files(tmp_path) == ["centro-latest.osm.pbf"]
 
 
 def test_local_state_of_a_corrupt_pbf_raises(tmp_path: Path) -> None:
