@@ -40,6 +40,7 @@ class FakeGeofabrik:
         self.update_error: Exception | None = None
         self.overpass_error: Exception | None = None
         self.overpass_outdated = False  # what needs_rebuild() answers
+        self.overpass_stops = 0
 
     def fetch_remote_state(self, ctx: Context) -> ReplicationState:
         if ctx.extract in self.unreachable:
@@ -69,6 +70,10 @@ class FakeGeofabrik:
     def needs_rebuild(self, ctx: Context) -> bool:
         return self.overpass_outdated
 
+    def stop_overpass(self) -> bool:
+        self.overpass_stops += 1
+        return True
+
     def _write(self, ctx: Context) -> None:
         ctx.pbf.path.unlink(missing_ok=True)
         write_pbf(ctx.pbf.path, self.remote.sequence)
@@ -83,6 +88,7 @@ def geofabrik(monkeypatch: pytest.MonkeyPatch) -> FakeGeofabrik:
         "update_pbf",
         "update_overpass",
         "needs_rebuild",
+        "stop_overpass",
     )
     for name in names:
         monkeypatch.setattr(sync, name, getattr(fake, name))
@@ -346,3 +352,17 @@ def test_check_reports_an_overpass_rebuild(
     run_with_overpass(tmp_path, dry_run=True)
     assert ("would rebuild Overpass" in caplog.text) == outdated
     assert not any(call.startswith("overpass") for call in geofabrik.calls)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_update_stops_overpass_only_if_disabled(
+    geofabrik: FakeGeofabrik, tmp_path: Path, enabled: bool
+) -> None:
+    overpass = OverpassConfig(enabled=enabled, extract=CENTRO)
+    sync.update(Config(tmp_path, (CENTRO,), overpass=overpass))
+    assert geofabrik.overpass_stops == (0 if enabled else 1)
+
+
+def test_check_never_stops_overpass(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
+    sync.check(Config(tmp_path, (CENTRO,)))
+    assert geofabrik.overpass_stops == 0

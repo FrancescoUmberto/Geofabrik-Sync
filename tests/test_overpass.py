@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from docker.errors import NotFound
+from docker.errors import DockerException, NotFound
 
 from geofabrik_sync.config import OverpassConfig
 from geofabrik_sync.log import Logger, LogLevel
@@ -29,6 +29,10 @@ class FakeContainer:
 
     def logs(self, tail: int) -> bytes:
         return b"bzip2 error: read failed"
+
+    def stop(self, timeout: int) -> None:
+        self.docker.events.append(f"stop {self.name}")
+        self.status = "exited"
 
     def start(self) -> None:
         self.docker.events.append(f"start {self.name}")
@@ -163,3 +167,32 @@ def test_failed_build_raises_with_the_logs_and_serves_nothing(
     assert "bzip2 error" in str(error.value)
     assert docker.containers_by_name == {}  # init removed, nothing started
     assert overpass.needs_rebuild(ctx)  # so the next run tries again
+
+
+def test_stop_keeps_container_and_database(docker: FakeDocker, ctx: Context) -> None:
+    overpass.update_overpass(ctx, CONFIG)
+    docker.events.clear()
+    assert overpass.stop_overpass() is True
+    assert docker.events == [f"stop {CONTAINER}"]
+    assert overpass.stop_overpass() is False  # already stopped
+    assert not overpass.needs_rebuild(ctx)  # enabling it again only starts it
+
+
+def test_stop_without_overpass_or_docker_does_nothing(
+    docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert overpass.stop_overpass() is False  # no container
+
+    def unreachable() -> None:
+        raise DockerException("Docker is not running")
+
+    monkeypatch.setattr("docker.from_env", unreachable)
+    assert overpass.stop_overpass() is False
+
+
+def test_serving_container_survives_reboots_but_not_a_stop(
+    docker: FakeDocker, ctx: Context
+) -> None:
+    overpass.update_overpass(ctx, CONFIG)
+    policy = docker.containers_by_name[CONTAINER].options["restart_policy"]
+    assert policy == {"Name": "unless-stopped"}

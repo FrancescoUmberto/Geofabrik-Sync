@@ -10,7 +10,7 @@ from .config import Config, OverpassConfig, RecoveryConfig
 from .geofabrik.downloader import download_pbf_file, fetch_remote_state
 from .geofabrik.updater import update_pbf
 from .log import Logger
-from .overpass.overpass import needs_rebuild, update_overpass
+from .overpass.overpass import needs_rebuild, stop_overpass, update_overpass
 from .state import Context, ReplicationState
 
 log = Logger(__name__)
@@ -40,8 +40,14 @@ def check(config: Config) -> list[Result]:
 
 
 def update(config: Config) -> list[Result]:
-    """Update every extract. One that fails does not stop the others."""
-    return [_sync(extract, config, dry_run=False) for extract in config.extracts]
+    """
+    Update every extract. One that fails does not stop the others. If Overpass is
+    disabled, it is stopped.
+    """
+    results = [_sync(extract, config, dry_run=False) for extract in config.extracts]
+    if not config.overpass.enabled:
+        stop_overpass()
+    return results
 
 
 def decide(

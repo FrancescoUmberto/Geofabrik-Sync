@@ -10,7 +10,7 @@ all lead to a rebuild.
 from contextlib import suppress
 
 import docker
-from docker.errors import NotFound
+from docker.errors import DockerException, NotFound
 from docker.models.containers import Container
 
 from ..config import OverpassConfig
@@ -60,7 +60,7 @@ def update_overpass(ctx: Context, config: OverpassConfig) -> bool:
     with suppress(NotFound):
         client.volumes.get(VOLUME).remove(force=True)
     _build(client, ctx, config)
-    client.containers.run(
+    client.containers.run(  # type: ignore[call-overload]  # see restart_policy
         config.image,
         name=CONTAINER,
         detach=True,
@@ -68,9 +68,30 @@ def update_overpass(ctx: Context, config: OverpassConfig) -> bool:
         volumes={VOLUME: {"bind": "/db", "mode": "rw"}},
         ports={"80/tcp": config.port},
         labels={SOURCE_LABEL: _source(ctx)},
-        restart_policy={"Name": "always"},  # also after a reboot
+        # After a crash or a reboot, but not after stop_overpass(). The stubs miss
+        # "unless-stopped", which Docker supports.
+        restart_policy={"Name": "unless-stopped"},
     )
     log.info("%s: Overpass is serving on port %d", ctx.extract, config.port)
+    return True
+
+
+def stop_overpass() -> bool:
+    """
+    Stop Overpass, if it is running. Container and database are kept, so enabling
+    it again with the same BZ2 only starts it.
+
+    :return: True if it was running. Without Docker there is nothing to stop.
+    """
+    try:
+        container = _container(docker.from_env())
+    except DockerException:
+        log.debug("Docker is not reachable: no Overpass to stop")
+        return False
+    if container is None or container.status != "running":
+        return False
+    log.info("Stopping Overpass: it is disabled")
+    container.stop(timeout=30)
     return True
 
 
