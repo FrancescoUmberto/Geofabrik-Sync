@@ -22,13 +22,15 @@ sequenceNumber=4062
 POSITION = ReplicationState(4062, datetime(2026, 12, 17, 21, 20, 51, tzinfo=UTC))
 
 
-def write_pbf(path: Path, sequence: int | None = None) -> None:
+def write_pbf(
+    path: Path, sequence: int | None = None, timestamp: str = "2026-12-17T21:20:51Z"
+) -> None:
     """Write a minimal PBF, optionally with a replication header."""
     header = osmium.io.Header()
     if sequence is not None:
         header.set("osmosis_replication_base_url", "https://example.org/updates")
         header.set("osmosis_replication_sequence_number", str(sequence))
-        header.set("osmosis_replication_timestamp", "2026-12-17T21:20:51Z")
+        header.set("osmosis_replication_timestamp", timestamp)
     with osmium.SimpleWriter(str(path), header=header) as writer:
         writer.add_node(osmium.osm.mutable.Node(id=1, location=(12.5, 41.9)))
     log.info(

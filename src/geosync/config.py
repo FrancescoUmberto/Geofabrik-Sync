@@ -19,7 +19,7 @@ from .state import BBox
 log = Logger(__name__)
 
 # Accepted in the YAML file but not read yet: their features are not implemented.
-PLANNED_SECTIONS = frozenset({"update", "history"})
+PLANNED_SECTIONS = frozenset({"update"})
 PLANNED_OVERPASS_SETTINGS = frozenset({"use_local_diffs"})
 
 
@@ -88,6 +88,40 @@ class OverpassConfig:
 
 
 @dataclass(frozen=True)
+class HistoryConfig:
+    """
+    Keep past versions of every extract restorable (see ``geosync.history``): a base
+    PBF and the diffs applied after it.
+
+    :param keep_days: Every ``keep_days`` a new base starts a new chain, and the
+        chain before the previous one is deleted: the last ``keep_days`` days are
+        always restorable. None keeps everything.
+    """
+
+    enabled: bool = False
+    mode: str = "diff_snapshots"
+    keep_days: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ConfigError(
+                f"history.enabled must be true or false, got {self.enabled!r}"
+            )
+        if self.mode == "history_file":
+            raise ConfigError("history.mode history_file is not implemented yet")
+        if self.mode != "diff_snapshots":
+            raise ConfigError(f"history.mode must be diff_snapshots, got {self.mode!r}")
+        if self.keep_days is not None and (
+            isinstance(self.keep_days, bool)
+            or not isinstance(self.keep_days, int)
+            or self.keep_days < 1
+        ):
+            raise ConfigError(
+                f"history.keep_days must be a positive integer, got {self.keep_days!r}"
+            )
+
+
+@dataclass(frozen=True)
 class Config:
     """
     Valid settings: if a ``Config`` exists, the rest of the code can trust it.
@@ -103,6 +137,7 @@ class Config:
     extracts: tuple[str, ...]
     recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
     overpass: OverpassConfig = field(default_factory=OverpassConfig)
+    history: HistoryConfig = field(default_factory=HistoryConfig)
 
     def __post_init__(self) -> None:
         if self.data_dir.exists() and not self.data_dir.is_dir():
@@ -153,6 +188,7 @@ class Config:
             raise ConfigError(f"data_dir must be a path, got {data['data_dir']!r}")
 
         recovery = _section(data, "recovery", _field_names(RecoveryConfig))
+        history = _section(data, "history", _field_names(HistoryConfig))
         overpass = _section(
             data, "overpass", _field_names(OverpassConfig) | PLANNED_OVERPASS_SETTINGS
         )
@@ -173,6 +209,7 @@ class Config:
                     if k not in PLANNED_OVERPASS_SETTINGS
                 }
             ),
+            history=HistoryConfig(**history),
         )
 
 

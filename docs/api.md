@@ -9,12 +9,20 @@
 .. autoclass:: geosync.Action
 ```
 
+## History
+
+```{eval-rst}
+.. autofunction:: geosync.restore
+.. autoexception:: geosync.HistoryError
+```
+
 ## Configuration
 
 ```{eval-rst}
 .. autoclass:: geosync.Config
 .. autoclass:: geosync.RecoveryConfig
 .. autoclass:: geosync.OverpassConfig
+.. autoclass:: geosync.HistoryConfig
 .. autoclass:: geosync.BBox
 .. autoexception:: geosync.ConfigError
 ```

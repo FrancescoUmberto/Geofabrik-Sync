@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from geosync import sync
-from geosync.config import Config, OverpassConfig, RecoveryConfig
+from geosync.config import Config, HistoryConfig, OverpassConfig, RecoveryConfig
 from geosync.geofabrik.updater import UpdateError
 from geosync.log import Logger, LogLevel
 from geosync.overpass import overpass
@@ -42,6 +42,7 @@ class FakeGeofabrik:
         self.overpass_error: Exception | None = None
         self.overpass_outdated = False  # what needs_rebuild() answers
         self.overpass_stops = 0
+        self.diffs_dirs: list[Path | None] = []  # where update_pbf kept the diffs
 
     def fetch_remote_state(self, ctx: Context) -> ReplicationState:
         if ctx.extract in self.unreachable:
@@ -54,9 +55,14 @@ class FakeGeofabrik:
         return ctx.pbf.path
 
     def update_pbf(
-        self, ctx: Context, local: ReplicationState, remote: ReplicationState
+        self,
+        ctx: Context,
+        local: ReplicationState,
+        remote: ReplicationState,
+        diffs_dir: Path | None = None,
     ) -> ReplicationState:
         self.calls.append(f"diffs {ctx.zone} {local.sequence}-{remote.sequence}")
+        self.diffs_dirs.append(diffs_dir)
         if self.update_error:
             raise self.update_error
         self._write(ctx)
@@ -370,3 +376,58 @@ def test_update_without_the_overpass_extra(
 def test_check_never_stops_overpass(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:
     sync.check(Config(tmp_path, (CENTRO,)))
     assert geofabrik.overpass_stops == 0
+
+
+# --- history ---------------------------------------------------------------------
+
+HISTORY = HistoryConfig(enabled=True, keep_days=30)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_history_keeps_the_diffs_and_a_base(
+    geofabrik: FakeGeofabrik, tmp_path: Path, enabled: bool
+) -> None:
+    local_pbf(tmp_path, 4060)
+    history = HistoryConfig(enabled=enabled)
+    [result] = sync.update(Config(tmp_path, (CENTRO,), history=history))
+    assert result == Result(CENTRO, Action.APPLY_DIFFS, POSITION)
+    ctx = Context(CENTRO, tmp_path)
+    assert geofabrik.diffs_dirs == [ctx.diffs_dir if enabled else None]
+    assert ctx.bases() == ([4060] if enabled else [])  # the PBF before the diffs
+
+
+def test_history_enabled_on_an_up_to_date_pbf(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    local_pbf(tmp_path, 4062)
+    sync.update(Config(tmp_path, (CENTRO,), history=HISTORY))
+    assert Context(CENTRO, tmp_path).bases() == [4062]
+
+
+def test_corruption_while_applying_diffs_starts_a_chain(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    local_pbf(tmp_path, 4060)
+    geofabrik.update_error = RuntimeError("corrupt")
+    [result] = sync.update(Config(tmp_path, (CENTRO,), history=HISTORY))
+    assert result.action is Action.FULL_DOWNLOAD
+    assert Context(CENTRO, tmp_path).bases() == [4060, 4062]
+
+
+def test_full_download_starts_a_history_chain(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    config = Config(tmp_path, (CENTRO,), history=HISTORY)
+    sync.update(config)  # nothing local
+    geofabrik.remote = position(40)  # too far behind: downloaded again
+    sync.update(config)
+    assert geofabrik.calls == ["download centro", "download centro"]
+    assert Context(CENTRO, tmp_path).bases() == [4062, 4102]
+
+
+def test_check_never_touches_the_history(
+    geofabrik: FakeGeofabrik, tmp_path: Path
+) -> None:
+    local_pbf(tmp_path, 4060)
+    sync.check(Config(tmp_path, (CENTRO,), history=HISTORY))
+    assert Context(CENTRO, tmp_path).bases() == []

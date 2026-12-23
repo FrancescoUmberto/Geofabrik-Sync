@@ -2,7 +2,7 @@
 
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -10,6 +10,7 @@ import requests
 
 from geosync import cli
 from geosync.config import Config
+from geosync.history import HistoryError
 from geosync.log import Logger, LogLevel
 from geosync.state import ReplicationState
 from geosync.sync import Action, Result
@@ -101,6 +102,16 @@ def test_prints_one_line_per_extract(
         (["update", "--config", "missing.yaml"], "No such file"),
         (["update", "--config", "."], "Is a directory"),
         (["update", "--config", "invalid.yaml"], "at least one extract"),
+        (["restore", "--config", "x.yaml", "--extract", "e"], "--sequence --date"),
+        (
+            ["restore", "--config", "x.yaml", "--extract", "e", "--sequence", "1"]
+            + ["--date", "2026-11-01"],
+            "not allowed with",
+        ),
+        (
+            ["restore", "--config", "x.yaml", "--extract", "e", "--date", "1 Nov"],
+            "invalid fromisoformat value",
+        ),
     ],
 )
 def test_invalid_arguments_or_config_exit_with_2(
@@ -119,3 +130,55 @@ def test_invalid_arguments_or_config_exit_with_2(
     assert message in err
     assert "Traceback" not in err
     assert commands.calls == []
+
+
+# --- restore ---------------------------------------------------------------------
+
+RESTORED = Path("/data/centro-rec-4065.osm.pbf")
+
+
+@pytest.mark.parametrize(
+    ("args", "at"),
+    [(["--sequence", "4065"], 4065), (["--date", "2026-11-01"], date(2026, 11, 1))],
+)
+def test_restore(
+    monkeypatch: pytest.MonkeyPatch,
+    config_file: Path,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    at: int | date,
+) -> None:
+    calls = []
+
+    def restore(config: Config, extract: str, when: int | date) -> Path:
+        calls.append((config, extract, when))
+        return RESTORED
+
+    monkeypatch.setattr(cli, "restore", restore)
+    code = run(
+        monkeypatch,
+        "restore",
+        "--config",
+        str(config_file),
+        "--extract",
+        OK.extract,
+        *args,
+    )
+    assert code == 0
+    assert calls == [(Config.load_config(config_file), OK.extract, at)]
+    assert capsys.readouterr().out == f"{OK.extract}: restored to {RESTORED}\n"
+
+
+def test_restore_failure_exits_with_1(
+    monkeypatch: pytest.MonkeyPatch,
+    config_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def restore(config: Config, extract: str, when: int | date) -> Path:
+        raise HistoryError("diff 3 is not on disk")
+
+    monkeypatch.setattr(cli, "restore", restore)
+    args = ["--config", str(config_file), "--extract", OK.extract, "--sequence", "4"]
+    assert run(monkeypatch, "restore", *args) == 1
+    out = capsys.readouterr().out
+    assert out == f"{OK.extract}: failed (diff 3 is not on disk)\n"

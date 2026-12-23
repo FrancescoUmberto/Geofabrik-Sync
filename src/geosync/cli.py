@@ -1,14 +1,16 @@
 """
-Command line interface: ``geosync check|update --config FILE``.
+Command line interface: ``geosync check|update|restore --config FILE``.
 
-Results go to stdout, logs to stderr. Exit codes: 0 if every extract succeeded, 1 if
-at least one failed, 2 if the arguments or the configuration are invalid.
+Results go to stdout, logs to stderr. Exit codes: 0 on success, 1 if at least one
+extract failed, 2 if the arguments or the configuration are invalid.
 """
 
 import argparse
+from datetime import date
 from pathlib import Path
 
 from .config import Config, ConfigError
+from .history import HistoryError, restore
 from .log import configure_logging
 from .sync import Result, check, update
 
@@ -16,13 +18,25 @@ COMMANDS = {"check": check, "update": update}
 
 
 def main() -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", type=Path, required=True, help="YAML file")
     parser = argparse.ArgumentParser(description="Keep Geofabrik extracts up to date.")
-    parser.add_argument(
-        "command",
-        choices=COMMANDS,
-        help="check: tell what update would do; update: bring the files up to date",
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check", parents=[common], help="tell what update would do")
+    commands.add_parser("update", parents=[common], help="bring the files up to date")
+    rec = commands.add_parser(
+        "restore",
+        parents=[common],
+        help="rebuild a past version from the history",
     )
-    parser.add_argument("--config", type=Path, required=True, help="YAML file")
+    rec.add_argument("--extract", required=True, help="e.g. europe/italy/sud")
+    at = rec.add_mutually_exclusive_group(required=True)
+    at.add_argument("--sequence", type=int, help="a diff sequence number")
+    at.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        help="YYYY-MM-DD: the last version published that day",
+    )
     args = parser.parse_args()
 
     configure_logging()
@@ -30,6 +44,19 @@ def main() -> int:
         config = Config.load_config(args.config)
     except (ConfigError, OSError) as e:
         parser.error(str(e))
+
+    if args.command == "restore":
+        try:
+            path = restore(
+                config,
+                args.extract,
+                args.sequence if args.sequence is not None else args.date,
+            )
+        except (HistoryError, OSError, RuntimeError) as e:
+            print(f"{args.extract}: failed ({e})")
+            return 1
+        print(f"{args.extract}: restored to {path}")
+        return 0
 
     results = COMMANDS[args.command](config)
     for result in results:

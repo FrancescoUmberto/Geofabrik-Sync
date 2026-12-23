@@ -5,15 +5,15 @@ extracts:                     # Geofabrik paths, e.g. europe/italy or europe/ita
 
 update:
   frequency: daily            # daily | weekly; drives the systemd timer
-  replication_dir: replication  # local diff mirror (state.txt + 000/000/xxx.osc.gz), under data_dir
 
 recovery:
   full_download_on_corruption: true  # re-download the PBF if it is unreadable
   max_lag_days: 30            # further behind than this: full download instead of diffs
 
 history:
-  enabled: false
-  mode: history_file          # history_file (preferred) | diff_snapshots
+  enabled: false              # keep past versions restorable with `geosync restore`
+  mode: diff_snapshots        # a base PBF plus the diffs in {zone}-diffs/; history_file is planned
+  keep_days: 30               # the last keep_days days stay restorable; omit to keep everything
 
 overpass:
   enabled: false              # if true, the extract is also kept as {zone}-latest.osm.bz2

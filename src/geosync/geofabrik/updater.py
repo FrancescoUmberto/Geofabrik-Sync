@@ -7,6 +7,7 @@ from osmium.replication.server import ReplicationServer
 from ..log import Logger
 from ..shared import updates_url
 from ..state import PBF, Context, ReplicationState
+from .mirror import MirroredReplicationServer
 
 log = Logger(__name__)
 
@@ -18,39 +19,68 @@ class UpdateError(Exception):
 
 
 def update_pbf(
-    ctx: Context, local: ReplicationState, remote: ReplicationState
+    ctx: Context,
+    local: ReplicationState,
+    remote: ReplicationState,
+    diffs_dir: Path | None = None,
 ) -> ReplicationState:
     """
     Apply to the local PBF the diffs between ``local`` and ``remote``.
 
     Each round replaces the PBF only when the new one is complete.
 
+    :param diffs_dir: Where to keep the diffs, for the history; None keeps none.
     :return: The new position of the PBF.
     :raises UpdateError: if the diffs cannot be downloaded.
     :raises requests.HTTPError: if the server does not have the next diff.
     :raises RuntimeError: if osmium cannot read the PBF or a diff.
     """
-    pbf = ctx.pbf.path
-    with ReplicationServer(updates_url(ctx.extract)) as server:
-        while local.sequence < remote.sequence:
-            log.info(
-                "%s: applying diffs %d -> %d, rewriting the PBF...",
-                ctx.extract,
-                local.sequence,
-                remote.sequence,
+    url = updates_url(ctx.extract)
+    server = (
+        MirroredReplicationServer(url, diffs_dir)
+        if diffs_dir
+        else ReplicationServer(url)
+    )
+    with server:
+        return apply_diffs(server, ctx.pbf.path, ctx.pbf.path, local, remote.sequence)
+
+
+def apply_diffs(
+    server: ReplicationServer,
+    source: Path,
+    target: Path,
+    position: ReplicationState,
+    end: int,
+) -> ReplicationState:
+    """
+    Write to ``target`` the PBF ``source``, at ``position``, with the diffs up to
+    ``end`` applied. ``target`` may be ``source``: it is replaced only when complete.
+
+    :return: The position of ``target``.
+    :raises UpdateError: if a diff cannot be applied.
+    """
+    label = target.name
+    while position.sequence < end:
+        log.info(
+            "%s: applying diffs %d -> %d, rewriting the PBF...",
+            label,
+            position.sequence,
+            end,
+        )
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            new = PBF(Path(tmp) / target.name)
+            applied = server.apply_diffs_to_file(
+                str(source),
+                str(new.path),
+                position.sequence + 1,
+                MAX_DIFF_SIZE,
+                end_id=end,
             )
-            with TemporaryDirectory(dir=pbf.parent) as tmp:
-                new = PBF(Path(tmp) / pbf.name)
-                applied = server.apply_diffs_to_file(
-                    str(pbf), str(new.path), local.sequence + 1, MAX_DIFF_SIZE
-                )
-                # pyosmium omits the position if it cannot fetch the diff's timestamp.
-                position = new.replication_state() if applied else None
-                if position is None:
-                    raise UpdateError(
-                        f"{ctx.extract}: cannot apply diff {local.sequence + 1}"
-                    )
-                os.replace(new.path, pbf)
-            local = position
-            log.info("%s: updated to sequence %d", ctx.extract, local.sequence)
-    return local
+            # pyosmium omits the position if it cannot fetch the diff's timestamp.
+            reached = new.replication_state() if applied else None
+            if reached is None:
+                raise UpdateError(f"{label}: cannot apply diff {position.sequence + 1}")
+            os.replace(new.path, target)
+        source, position = target, reached
+        log.info("%s: updated to sequence %d", label, position.sequence)
+    return position

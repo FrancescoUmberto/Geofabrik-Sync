@@ -5,7 +5,13 @@ from typing import Any
 
 import pytest
 
-from geosync.config import Config, ConfigError, OverpassConfig, RecoveryConfig
+from geosync.config import (
+    Config,
+    ConfigError,
+    HistoryConfig,
+    OverpassConfig,
+    RecoveryConfig,
+)
 from geosync.log import Logger, LogLevel
 from geosync.state import BBox
 
@@ -161,10 +167,10 @@ def test_planned_sections_warn_only_if_enabled(
 ) -> None:
     # Explicit level, so GEOSYNC_LOG_LEVEL cannot hide the warning.
     caplog.set_level(logging.WARNING, logger="geosync.config")
-    load(tmp_path, MINIMAL + f"history: {{enabled: {enabled}}}\n")
+    load(tmp_path, MINIMAL + f"update: {{enabled: {enabled}}}\n")
     messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert len(messages) == warnings
-    assert all("history" in message for message in messages)
+    assert all("update" in message for message in messages)
 
 
 # --- overpass --------------------------------------------------------------------
@@ -251,3 +257,29 @@ def test_filled_in_template_is_valid(tmp_path: Path) -> None:
     config = load(configs, text)
     assert config.extracts == ("europe/italy",)
     assert config.data_dir == (tmp_path / "data" / "italy").resolve()
+
+
+# --- history ---------------------------------------------------------------------
+
+
+def test_load_history_section(tmp_path: Path) -> None:
+    config = load(tmp_path, MINIMAL + "history: {enabled: true, keep_days: 30}\n")
+    assert config.history == HistoryConfig(True, "diff_snapshots", 30)
+    assert load(tmp_path, MINIMAL).history == HistoryConfig()
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        ("{mode: history_file}", "history_file is not implemented yet"),
+        ("{mode: snapshots}", "history.mode must be diff_snapshots"),
+        ("{keep_days: 0}", "positive integer"),
+        ("{keep_days: true}", "positive integer"),
+        ("{enabled: 1}", "true or false"),
+        ("{keep: 3}", "unknown history setting: keep"),
+    ],
+)
+def test_invalid_history(tmp_path: Path, section: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message) as error:
+        load(tmp_path, MINIMAL + f"history: {section}\n")
+    log.info("Raised as expected: %s", error.value)

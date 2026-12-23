@@ -223,7 +223,7 @@ class Context:
             (e.g. "europe/italy", "europe/italy/centro").
         :param data_dir: Folder holding the extract's ``{zone}-latest.osm.pbf`` and
             ``{zone}-latest.osm.bz2``, where ``zone`` is the last segment of
-            ``extract``.
+            ``extract``; with history, also its bases, diffs and restored PBFs.
         :param bbox: Area kept in the BZ2. It is part of the file name, so changing
             it means a new file, converted again.
         :raises ValueError: if ``extract`` is empty or has empty segments.
@@ -234,6 +234,22 @@ class Context:
         self.pbf: PBF = PBF(data_dir / f"{self.zone}-latest.osm.pbf")
         bz2_name = f"{self.zone}-latest{f'_{bbox}' if bbox else ''}.osm.bz2"
         self.bz2: BZ2 = BZ2(data_dir / bz2_name, bbox)
+        self.diffs_dir: Path = data_dir / f"{self.zone}-diffs"
+
+    def base(self, sequence: int) -> PBF:
+        """A history base: the PBF at ``sequence``, where a chain of diffs starts."""
+        return PBF(self.pbf.path.with_name(f"{self.zone}-base-{sequence}.osm.pbf"))
+
+    def bases(self) -> list[int]:
+        """The sequences of the history bases on disk, oldest first."""
+        prefix, suffix = f"{self.zone}-base-", ".osm.pbf"
+        names = (p.name for p in self.pbf.path.parent.glob(f"{prefix}*{suffix}"))
+        numbers = (name.removeprefix(prefix).removesuffix(suffix) for name in names)
+        return sorted(int(n) for n in numbers if n.isdigit())
+
+    def restored(self, sequence: int) -> PBF:
+        """The PBF rebuilt by ``geosync.history.restore`` at ``sequence``."""
+        return PBF(self.pbf.path.with_name(f"{self.zone}-rec-{sequence}.osm.pbf"))
 
     def local_state(self) -> ReplicationState | None:
         """
@@ -255,7 +271,10 @@ class Context:
     def _warn_about_other_pbfs(self) -> None:
         """Point out files that are probably meant to be the PBF, under another name."""
         folder, name = self.pbf.path.parent, self.pbf.path.name
+        history = (f"{self.zone}-base-", f"{self.zone}-rec-")
         for other in sorted(folder.glob(f"{self.zone}-*.osm.pbf")):
+            if other.name.startswith(history):
+                continue
             log.warning(
                 "%s: found %s, rename it to %s to update it instead of downloading",
                 self.extract,

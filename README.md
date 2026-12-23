@@ -16,6 +16,7 @@ It works as a command line tool and as a Python library. Each run brings every c
 - **Safe writes.** Every file is written next to its final path and renamed into place only when complete, so an interrupted run never leaves a broken file.
 - **Recovery.** A corrupted file, a missing diff or an extract too far behind lead to a full download.
 - **Overpass.** One extract, optionally cut to a bounding box, can be served by the [`wiktorn/overpass-api`](https://github.com/wiktorn/Overpass-API) Docker image, rebuilt whenever the extract changes.
+- **History.** Optionally, the diffs are kept with a base copy, so any version of the last days can be restored.
 
 ## Requirements
 
@@ -80,8 +81,11 @@ Set `GEOSYNC_LOG_LEVEL=DEBUG` (or `WARNING`, `ERROR`) to change how much is logg
 | `overpass.bbox` | whole extract | `[min_lon, min_lat, max_lon, max_lat]`: serve only this area. |
 | `overpass.port` | `12345` | Overpass answers on `http://localhost:<port>/api/interpreter`. |
 | `overpass.image` | `wiktorn/overpass-api` | Docker image. |
+| `history.enabled` | `false` | Keep past versions restorable with `geosync restore`. |
+| `history.keep_days` | keep all | Every `keep_days` days a new chain of base and diffs starts, and the chain before the previous one is deleted. |
+| `history.mode` | `diff_snapshots` | The only mode implemented; `history_file` is planned. |
 
-The `update` and `history` sections and `overpass.use_local_diffs` are accepted but not used yet: they belong to planned features.
+The `update` section and `overpass.use_local_diffs` are accepted but not used yet: they belong to planned features.
 
 ### Reusing a file you already have
 
@@ -134,6 +138,19 @@ node["amenity"="cafe"](41.11707,16.85011,41.12993,16.87757);
 out count;
 '
 ```
+
+## History
+
+With `history.enabled: true`, every diff applied is kept in `{zone}-diffs/`, next to a base copy of the extract, `{zone}-base-{seq}.osm.pbf`. A base is a hard link to the latest PBF, so it takes no extra space until the next update. OSM diffs only go forward, so a past version is rebuilt from the newest base before it:
+
+```bash
+geosync restore --config config.yaml --extract europe/italy/sud --date 2026-11-01
+geosync restore --config config.yaml --extract europe/italy/sud --sequence 4065
+```
+
+The result is `{zone}-rec-{seq}.osm.pbf`; `--date` means the last version published by the end of that day, in UTC. Restoring uses only the files on disk.
+
+With `keep_days: 30`, a new base starts a new chain every 30 days, and the chain before the previous one is deleted: the last 30 days, and at most 59, are always restorable. A full download also starts a new chain. See the [documentation](https://francescoumberto.github.io/Geosync/history.html) for details.
 
 ## Scheduling
 

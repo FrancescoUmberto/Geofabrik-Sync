@@ -3,12 +3,14 @@
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
+from pathlib import Path
 
 import requests
 
 from .config import Config, OverpassConfig, RecoveryConfig, overpass_installed
 from .geofabrik.downloader import download_pbf_file, fetch_remote_state
 from .geofabrik.updater import update_pbf
+from .history import rotate
 from .log import Logger
 from .state import Context, ReplicationState
 
@@ -75,10 +77,17 @@ def _sync(extract: str, config: Config, dry_run: bool) -> Result:
         log.info("%s: %s", extract, action.value)
 
         if not dry_run:
+            history = config.history
+            # The base is the PBF before the diffs change it, so that they follow it.
+            if history.enabled and local and action is not Action.FULL_DOWNLOAD:
+                rotate(ctx, history.keep_days, full_download=False)
             if local and action is Action.APPLY_DIFFS:
-                action = _apply_diffs(ctx, local, remote, config.recovery)
+                diffs_dir = ctx.diffs_dir if history.enabled else None
+                action = _apply_diffs(ctx, local, remote, config.recovery, diffs_dir)
             if action is Action.FULL_DOWNLOAD:
                 download_pbf_file(ctx)
+                if history.enabled:  # a new file: it does not follow from diffs
+                    rotate(ctx, history.keep_days, full_download=True)
             local = ctx.local_state()
         if config.converts_to_bz2(extract):
             _overpass(ctx, config.overpass, dry_run)
@@ -118,10 +127,11 @@ def _apply_diffs(
     local: ReplicationState,
     remote: ReplicationState,
     recovery: RecoveryConfig,
+    diffs_dir: Path | None,
 ) -> Action:
     """Apply the diffs, or return ``FULL_DOWNLOAD`` if they cannot be used."""
     try:
-        update_pbf(ctx, local, remote)
+        update_pbf(ctx, local, remote, diffs_dir)
         return Action.APPLY_DIFFS
     except RuntimeError as e:
         if not recovery.full_download_on_corruption:

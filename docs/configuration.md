@@ -20,6 +20,10 @@ overpass:
   bbox: [16.85011, 41.11707, 16.87757, 41.12993]
   port: 12345
   image: wiktorn/overpass-api
+
+history:
+  enabled: true
+  keep_days: 30
 ```
 
 ## Settings
@@ -51,7 +55,16 @@ overpass:
 `overpass.image`
 : Default `wiktorn/overpass-api`. Docker image.
 
-The `update` and `history` sections and `overpass.use_local_diffs` are accepted but not used yet: they belong to planned features. If `history.enabled` is `true`, a warning says so.
+`history.enabled`
+: Default `false`. Keep past versions restorable with `geosync restore`. See {doc}`history`.
+
+`history.keep_days`
+: Optional. Every `keep_days` days a new chain of base and diffs starts, and the chain before the previous one is deleted: the last `keep_days` days stay restorable. Without it, nothing is deleted.
+
+`history.mode`
+: Default `diff_snapshots`, the only mode implemented. `history_file`, a full-history file, is planned.
+
+The `update` section and `overpass.use_local_diffs` are accepted but not used yet: they belong to planned features.
 
 ## File names
 
