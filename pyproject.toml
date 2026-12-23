@@ -1,12 +1,38 @@
 [project]
 name = "geosync"
 version = "0.1.0"
-description = "Add your description here"
+description = "Keep Geofabrik OpenStreetMap extracts up to date with diffs, and serve one through a local Overpass API"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [
-    { name = "Umberto Francesco Carolini", email = "u.carolini@studenti.poliba.it" }
+    { name = "Umberto Francesco Carolini", email = "umbertocarolini4112@gmail.com" }
 ]
 requires-python = ">=3.12"
+keywords = [
+    "openstreetmap",
+    "osm",
+    "geofabrik",
+    "pbf",
+    "osmium",
+    "overpass",
+    "replication",
+    "diffs",
+    "gis",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Typing :: Typed",
+]
 dependencies = [
     "docker>=7.2.0",
     "osmium>=4.4.0",
@@ -14,6 +40,13 @@ dependencies = [
     "requests>=2.34.2",
     "tqdm>=4.70.2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/FrancescoUmberto/Geosync"
+Documentation = "https://francescoumberto.github.io/Geosync/"
+Repository = "https://github.com/FrancescoUmberto/Geosync"
+Issues = "https://github.com/FrancescoUmberto/Geosync/issues"
+Citation = "https://github.com/FrancescoUmberto/Geosync/blob/master/CITATION.cff"
 
 [project.scripts]
 geosync = "geosync.cli:main"
@@ -33,9 +66,9 @@ dev = [
     "types-tqdm>=4.70.0.20261217",
 ]
 docs = [
-    "furo>=2025.12.19",
     "myst-parser>=5.2.1",
     "sphinx>=9.1.1",
+    "sphinx-rtd-theme>=3.1.1",
 ]
 
 [tool.ruff]

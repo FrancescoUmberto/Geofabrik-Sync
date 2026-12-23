@@ -36,4 +36,8 @@ api
 development
 ```
 
+## License and citation
+
+geosync is released under the [Apache License 2.0](https://github.com/FrancescoUmberto/Geosync/blob/master/LICENSE). Whoever redistributes it, modified or not, must keep the license and the [NOTICE](https://github.com/FrancescoUmberto/Geosync/blob/master/NOTICE) file, which credits the author, and state any changes made. If you use geosync in research or in a publication, please cite it: see [CITATION.cff](https://github.com/FrancescoUmberto/Geosync/blob/master/CITATION.cff).
+
 OpenStreetMap data is © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright). geosync downloads it from Geofabrik; no data is included in the package.

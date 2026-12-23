@@ -4,6 +4,7 @@ from importlib.metadata import version as package_version
 
 project = "geosync"
 author = "Umberto Francesco Carolini"
+copyright = f"2026, {author}. Apache License 2.0"
 release = package_version("geosync")
 
 extensions = [
@@ -18,6 +19,6 @@ autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 autodoc_default_options = {"members": True, "undoc-members": True}
 
-html_theme = "furo"
+html_theme = "sphinx_rtd_theme"
 html_title = f"geosync {release}"
 exclude_patterns = ["_build"]

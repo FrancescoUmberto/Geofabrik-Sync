@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use geosync, please cite it as below."
+type: software
+title: "geosync: keep Geofabrik OpenStreetMap extracts up to date"
+authors:
+  - family-names: Carolini
+    given-names: Umberto Francesco
+    email: umbertocarolini4112@gmail.com
+version: 0.1.0
+license: Apache-2.0
+repository-code: "https://github.com/FrancescoUmberto/Geofabrik-Sync"
+url: "https://francescoumberto.github.io/Geofabrik-Sync/"
+keywords:
+  - OpenStreetMap
+  - Geofabrik
+  - Overpass
+  - GIS

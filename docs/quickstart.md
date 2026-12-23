@@ -8,7 +8,7 @@
 ## Installation
 
 ```bash
-pip install git+https://github.com/FrancescoUmberto/Geofabrik-Sync.git
+pip install geosync
 ```
 
 This installs the `geosync` command and the `geosync` package.

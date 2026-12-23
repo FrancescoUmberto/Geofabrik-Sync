@@ -2,6 +2,8 @@
 
 Keep [Geofabrik](https://download.geofabrik.de/) OpenStreetMap extracts (`.osm.pbf`) up to date, and optionally serve one of them through a local [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API).
 
+📖 **Documentation:** <https://francescoumberto.github.io/Geofabrik-Sync/>
+
 It works as a command line tool and as a Python library. Each run brings every configured extract to the latest version published by Geofabrik:
 
 - **Diffs, not downloads.** An extract that is a little behind is updated with Geofabrik's daily diffs, applied with [pyosmium](https://osmcode.org/pyosmium/). The whole file is downloaded only the first time, or when diffs cannot be used.
@@ -17,10 +19,8 @@ It works as a command line tool and as a Python library. Each run brings every c
 
 ## Installation
 
-From the repository:
-
 ```bash
-pip install git+https://github.com/FrancescoUmberto/Geofabrik-Sync.git
+pip install geosync
 ```
 
 This installs the `geosync` command and the `geosync` package.
@@ -181,6 +181,12 @@ make check-all   # format, lint (ruff), type check (mypy --strict), test
 
 Tests need no network and no Docker: downloads and Docker are replaced by fakes, and diffs are served by a local HTTP server.
 
-## Data and license
+## License and citation
+
+geosync is released under the [Apache License 2.0](https://github.com/FrancescoUmberto/Geofabrik-Sync/blob/master/LICENSE). Whoever redistributes it, modified or not, must keep the license and the [NOTICE](https://github.com/FrancescoUmberto/Geofabrik-Sync/blob/master/NOTICE) file, which credits the author, and state any changes made.
+
+If you use geosync in research or in a publication, please cite it. The repository's [CITATION.cff](https://github.com/FrancescoUmberto/Geofabrik-Sync/blob/master/CITATION.cff) gives the reference; on GitHub, "Cite this repository" formats it as APA or BibTeX.
+
+## OpenStreetMap data
 
 OpenStreetMap data is © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright). This tool downloads it from Geofabrik; no data is included in this repository or in the package, and none should be committed.
