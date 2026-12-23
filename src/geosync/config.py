@@ -6,6 +6,7 @@ only deals with what is specific to a YAML file.
 """
 
 from dataclasses import dataclass, field, fields
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,11 @@ PLANNED_OVERPASS_SETTINGS = frozenset({"use_local_diffs"})
 
 class ConfigError(ValueError):
     """Raised when the configuration is invalid."""
+
+
+def overpass_installed() -> bool:
+    """Whether the ``overpass`` extra, which brings the Docker client, is installed."""
+    return find_spec("docker") is not None
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,10 @@ class OverpassConfig:
             )
         if self.enabled and not self.extract:
             raise ConfigError("overpass.extract is required when Overpass is enabled")
+        if self.enabled and not overpass_installed():
+            raise ConfigError(
+                "Overpass needs the overpass extra: pip install 'geosync[overpass]'"
+            )
         port_ok = isinstance(self.port, int) and not isinstance(self.port, bool)
         if not (port_ok and 0 < self.port < 65536):
             raise ConfigError(f"overpass.port must be a TCP port, got {self.port!r}")

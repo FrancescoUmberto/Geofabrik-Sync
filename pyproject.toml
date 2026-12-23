@@ -34,12 +34,14 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "docker>=7.2.0",
     "osmium>=4.4.0",
     "pyyaml>=6.0.5",
     "requests>=2.34.2",
     "tqdm>=4.70.2",
 ]
+
+[project.optional-dependencies]
+overpass = ["docker>=7.2.0"]
 
 [project.urls]
 Homepage = "https://github.com/FrancescoUmberto/Geosync"
@@ -57,6 +59,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "geosync[overpass]",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",

@@ -282,15 +282,20 @@ name = "geosync"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "docker" },
     { name = "osmium" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "tqdm" },
 ]
 
+[package.optional-dependencies]
+overpass = [
+    { name = "docker" },
+]
+
 [package.dev-dependencies]
 dev = [
+    { name = "geosync", extra = ["overpass"] },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -308,15 +313,17 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "docker", specifier = ">=7.2.0" },
+    { name = "docker", marker = "extra == 'overpass'", specifier = ">=7.2.0" },
     { name = "osmium", specifier = ">=4.4.0" },
     { name = "pyyaml", specifier = ">=6.0.5" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "tqdm", specifier = ">=4.70.2" },
 ]
+provides-extras = ["overpass"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "geosync", extras = ["overpass"] },
     { name = "mypy", specifier = ">=2.5.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },

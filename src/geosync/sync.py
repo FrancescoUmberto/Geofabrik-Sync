@@ -6,11 +6,10 @@ from enum import Enum
 
 import requests
 
-from .config import Config, OverpassConfig, RecoveryConfig
+from .config import Config, OverpassConfig, RecoveryConfig, overpass_installed
 from .geofabrik.downloader import download_pbf_file, fetch_remote_state
 from .geofabrik.updater import update_pbf
 from .log import Logger
-from .overpass.overpass import needs_rebuild, stop_overpass, update_overpass
 from .state import Context, ReplicationState
 
 log = Logger(__name__)
@@ -47,8 +46,10 @@ def update(config: Config) -> list[Result]:
     disabled, it is stopped.
     """
     results = [_sync(extract, config, dry_run=False) for extract in config.extracts]
-    if not config.overpass.enabled:
-        stop_overpass()
+    if not config.overpass.enabled and overpass_installed():
+        from .overpass import overpass  # only with the overpass extra
+
+        overpass.stop_overpass()
     return results
 
 
@@ -87,17 +88,19 @@ def _sync(extract: str, config: Config, dry_run: bool) -> Result:
         return Result(extract, error=e)
 
 
-def _overpass(ctx: Context, overpass: OverpassConfig, dry_run: bool) -> None:
+def _overpass(ctx: Context, config: OverpassConfig, dry_run: bool) -> None:
     """Bring the BZ2, then the Overpass database, in step with the PBF."""
+    from .overpass import overpass  # enabled, so the extra is installed
+
     if dry_run:
         if ctx.bz2.outdated(ctx.pbf):
             log.info("%s: would convert to BZ2 and rebuild Overpass", ctx.extract)
-        elif needs_rebuild(ctx):
+        elif overpass.needs_rebuild(ctx):
             log.info("%s: would rebuild Overpass", ctx.extract)
         return
     if ctx.bz2.outdated(ctx.pbf):
         ctx.bz2.convert_from(ctx.pbf)
-    update_overpass(ctx, overpass)
+    overpass.update_overpass(ctx, config)
 
 
 def _local_state(ctx: Context, recovery: RecoveryConfig) -> ReplicationState | None:

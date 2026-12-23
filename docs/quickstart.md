@@ -8,7 +8,8 @@
 ## Installation
 
 ```bash
-pip install geosync
+pip install geosync              # PBF updates only
+pip install 'geosync[overpass]'  # also the local Overpass, through Docker
 ```
 
 This installs the `geosync` command and the `geosync` package.

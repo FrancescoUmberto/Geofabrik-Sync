@@ -13,6 +13,7 @@ from geosync import sync
 from geosync.config import Config, OverpassConfig, RecoveryConfig
 from geosync.geofabrik.updater import UpdateError
 from geosync.log import Logger, LogLevel
+from geosync.overpass import overpass
 from geosync.state import BBox, Context, ReplicationState
 from geosync.sync import Action, Result
 from tests.test_state import POSITION, write_pbf
@@ -82,16 +83,10 @@ class FakeGeofabrik:
 @pytest.fixture
 def geofabrik(monkeypatch: pytest.MonkeyPatch) -> FakeGeofabrik:
     fake = FakeGeofabrik()
-    names = (
-        "fetch_remote_state",
-        "download_pbf_file",
-        "update_pbf",
-        "update_overpass",
-        "needs_rebuild",
-        "stop_overpass",
-    )
-    for name in names:
+    for name in ("fetch_remote_state", "download_pbf_file", "update_pbf"):
         monkeypatch.setattr(sync, name, getattr(fake, name))
+    for name in ("update_overpass", "needs_rebuild", "stop_overpass"):
+        monkeypatch.setattr(overpass, name, getattr(fake, name))
     return fake
 
 
@@ -358,9 +353,18 @@ def test_check_reports_an_overpass_rebuild(
 def test_update_stops_overpass_only_if_disabled(
     geofabrik: FakeGeofabrik, tmp_path: Path, enabled: bool
 ) -> None:
-    overpass = OverpassConfig(enabled=enabled, extract=CENTRO)
-    sync.update(Config(tmp_path, (CENTRO,), overpass=overpass))
+    settings = OverpassConfig(enabled=enabled, extract=CENTRO)
+    sync.update(Config(tmp_path, (CENTRO,), overpass=settings))
     assert geofabrik.overpass_stops == (0 if enabled else 1)
+
+
+def test_update_without_the_overpass_extra(
+    geofabrik: FakeGeofabrik, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sync, "overpass_installed", lambda: False)
+    [result] = sync.update(Config(tmp_path, (CENTRO,)))
+    assert result.error is None
+    assert geofabrik.overpass_stops == 0
 
 
 def test_check_never_stops_overpass(geofabrik: FakeGeofabrik, tmp_path: Path) -> None:

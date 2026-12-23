@@ -185,6 +185,13 @@ def test_invalid_overpass(extract: str | None, message: str) -> None:
     log.info("Raised as expected: %s", error.value)
 
 
+def test_enabled_overpass_needs_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("geosync.config.overpass_installed", lambda: False)
+    with pytest.raises(ConfigError, match=r"geosync\[overpass\]"):
+        OverpassConfig(enabled=True, extract=CENTRO)
+    OverpassConfig(extract=CENTRO)  # disabled: fine without it
+
+
 def test_only_the_overpass_extract_is_converted_to_bz2() -> None:
     overpass = OverpassConfig(enabled=True, extract="/europe/italy/centro/")
     config = Config(DATA_DIR, (CENTRO, "europe/italy/sud"), overpass=overpass)

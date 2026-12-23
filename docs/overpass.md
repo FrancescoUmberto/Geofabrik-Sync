@@ -1,6 +1,6 @@
 # Overpass
 
-With `overpass.enabled: true`, every `update` also keeps a local [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) in step with `overpass.extract`. It needs Docker, and uses the [`wiktorn/overpass-api`](https://github.com/wiktorn/Overpass-API) image.
+With `overpass.enabled: true`, every `update` also keeps a local [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) in step with `overpass.extract`. It needs Docker and the `overpass` extra (`pip install 'geosync[overpass]'`), and uses the [`wiktorn/overpass-api`](https://github.com/wiktorn/Overpass-API) image.
 
 ## What happens
 
