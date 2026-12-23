@@ -1,8 +1,13 @@
 # geosync
 
+[![CI](https://github.com/FrancescoUmberto/Geosync/actions/workflows/ci.yml/badge.svg)](https://github.com/FrancescoUmberto/Geosync/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/geosync)](https://pypi.org/project/geosync/)
+[![Python](https://img.shields.io/pypi/pyversions/geosync)](https://pypi.org/project/geosync/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/FrancescoUmberto/Geosync/blob/master/LICENSE)
+
 Keep [Geofabrik](https://download.geofabrik.de/) OpenStreetMap extracts (`.osm.pbf`) up to date, and optionally serve one of them through a local [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API).
 
-📖 **Documentation:** <https://francescoumberto.github.io/Geofabrik-Sync/>
+📖 **Documentation:** <https://francescoumberto.github.io/Geosync/>
 
 It works as a command line tool and as a Python library. Each run brings every configured extract to the latest version published by Geofabrik:
 
@@ -182,11 +187,13 @@ make check-all   # format, lint (ruff), type check (mypy --strict), test
 
 Tests need no network and no Docker: downloads and Docker are replaced by fakes, and diffs are served by a local HTTP server.
 
+See [CONTRIBUTING.md](https://github.com/FrancescoUmberto/Geosync/blob/master/CONTRIBUTING.md) to propose a change, and [CHANGELOG.md](https://github.com/FrancescoUmberto/Geosync/blob/master/CHANGELOG.md) for what changed in each version.
+
 ## License and citation
 
-geosync is released under the [Apache License 2.0](https://github.com/FrancescoUmberto/Geofabrik-Sync/blob/master/LICENSE). Whoever redistributes it, modified or not, must keep the license and the [NOTICE](https://github.com/FrancescoUmberto/Geofabrik-Sync/blob/master/NOTICE) file, which credits the author, and state any changes made.
+geosync is released under the [Apache License 2.0](https://github.com/FrancescoUmberto/Geosync/blob/master/LICENSE). Whoever redistributes it, modified or not, must keep the license and the [NOTICE](https://github.com/FrancescoUmberto/Geosync/blob/master/NOTICE) file, which credits the author, and state any changes made.
 
-If you use geosync in research or in a publication, please cite it. The repository's [CITATION.cff](https://github.com/FrancescoUmberto/Geofabrik-Sync/blob/master/CITATION.cff) gives the reference; on GitHub, "Cite this repository" formats it as APA or BibTeX.
+If you use geosync in research or in a publication, please cite it. The repository's [CITATION.cff](https://github.com/FrancescoUmberto/Geosync/blob/master/CITATION.cff) gives the reference; on GitHub, "Cite this repository" formats it as APA or BibTeX.
 
 ## OpenStreetMap data
 

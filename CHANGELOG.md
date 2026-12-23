@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.1.1] - 2026-12-23
+
+Fixed: documentation links after the repository rename.
+
+## [0.1.0] - 2026-12-23
+
+First release.
+
+### Added
+
+- `geosync check` and `geosync update`, and the same as a Python library (`geosync.check`, `geosync.update`).
+- Updates with Geofabrik's replication diffs, applied with pyosmium; full download the first time, or when the local file is corrupted, too far behind or a diff is missing.
+- The version of each extract is read from the PBF header: no state file.
+- Optional local Overpass API (`pip install 'geosync[overpass]'`), served in Docker from one extract, optionally cut to a bounding box, and rebuilt whenever the extract changes.
+- YAML configuration, progress bars for downloads and conversions, typed public API (`py.typed`).
+
+[0.1.0]: https://github.com/FrancescoUmberto/Geosync/releases/tag/v0.1.0

@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Configuration
+      description: The YAML file, or the Python code, you used.
+      render: yaml
+  - type: textarea
+    attributes:
+      label: Output
+      description: The log, with the traceback if there is one.
+      render: text
+  - type: input
+    attributes:
+      label: Versions
+      description: geosync, Python and operating system; Docker too, for Overpass.
+      placeholder: geosync 0.1.0, Python 3.12, Ubuntu 24.04, Docker 29
+    validations:
+      required: true
