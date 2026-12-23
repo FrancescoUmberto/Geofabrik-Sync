@@ -48,6 +48,7 @@ geosync restore --config config.yaml --extract europe/italy/sud --sequence 4065
 
 - `--date YYYY-MM-DD` restores the last version published by the end of that day, in UTC.
 - `--sequence N` restores the version at sequence `N`.
+- `--extract` can be left out when the configuration has a single extract.
 
 The newest base at or before that version is copied, and its diffs are applied up to it; the result is `{zone}-rec-{seq}.osm.pbf`. Restoring uses only the files on disk, never the network, and leaves the latest PBF and the bases as they are. It fails, with exit code `1`, if there is no base that old or a diff is missing.
 

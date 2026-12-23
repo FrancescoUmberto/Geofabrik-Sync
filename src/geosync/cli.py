@@ -29,7 +29,10 @@ def main() -> int:
         parents=[common],
         help="rebuild a past version from the history",
     )
-    rec.add_argument("--extract", required=True, help="e.g. europe/italy/sud")
+    rec.add_argument(
+        "--extract",
+        help="e.g. europe/italy/sud; optional if the configuration has only one",
+    )
     at = rec.add_mutually_exclusive_group(required=True)
     at.add_argument("--sequence", type=int, help="a diff sequence number")
     at.add_argument(
@@ -46,16 +49,21 @@ def main() -> int:
         parser.error(str(e))
 
     if args.command == "restore":
+        extract = args.extract
+        if extract is None:
+            if len(config.extracts) != 1:
+                rec.error(f"--extract is required: {', '.join(config.extracts)}")
+            [extract] = config.extracts
         try:
             path = restore(
                 config,
-                args.extract,
+                extract,
                 args.sequence if args.sequence is not None else args.date,
             )
         except (HistoryError, OSError, RuntimeError) as e:
-            print(f"{args.extract}: failed ({e})")
+            print(f"{extract}: failed ({e})")
             return 1
-        print(f"{args.extract}: restored to {path}")
+        print(f"{extract}: restored to {path}")
         return 0
 
     results = COMMANDS[args.command](config)

@@ -148,7 +148,7 @@ geosync restore --config config.yaml --extract europe/italy/sud --date 2026-11-0
 geosync restore --config config.yaml --extract europe/italy/sud --sequence 4065
 ```
 
-The result is `{zone}-rec-{seq}.osm.pbf`; `--date` means the last version published by the end of that day, in UTC. Restoring uses only the files on disk.
+The result is `{zone}-rec-{seq}.osm.pbf`; `--date` means the last version published by the end of that day, in UTC. `--extract` can be left out when the configuration has a single extract. Restoring uses only the files on disk.
 
 With `keep_days: 30`, a new base starts a new chain every 30 days, and the chain before the previous one is deleted: the last 30 days, and at most 59, are always restorable. A full download also starts a new chain. See the [documentation](https://francescoumberto.github.io/Geosync/history.html) for details.
 

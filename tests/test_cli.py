@@ -104,6 +104,10 @@ def test_prints_one_line_per_extract(
         (["update", "--config", "invalid.yaml"], "at least one extract"),
         (["restore", "--config", "x.yaml", "--extract", "e"], "--sequence --date"),
         (
+            ["restore", "--config", "two.yaml", "--sequence", "1"],
+            "--extract is required: europe/italy/centro, europe/italy/sud",
+        ),
+        (
             ["restore", "--config", "x.yaml", "--extract", "e", "--sequence", "1"]
             + ["--date", "2026-11-01"],
             "not allowed with",
@@ -123,6 +127,9 @@ def test_invalid_arguments_or_config_exit_with_2(
     message: str,
 ) -> None:
     (tmp_path / "invalid.yaml").write_text("data_dir: osm\nextracts: []\n")
+    (tmp_path / "two.yaml").write_text(
+        "data_dir: osm\nextracts: [europe/italy/centro, europe/italy/sud]\n"
+    )
     monkeypatch.chdir(tmp_path)
     assert run(monkeypatch, *args) == 2
     err = capsys.readouterr().err
@@ -182,3 +189,21 @@ def test_restore_failure_exits_with_1(
     assert run(monkeypatch, "restore", *args) == 1
     out = capsys.readouterr().out
     assert out == f"{OK.extract}: failed (diff 3 is not on disk)\n"
+
+
+def test_restore_the_only_extract_without_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+    config_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls = []
+
+    def restore(config: Config, extract: str, when: int | date) -> Path:
+        calls.append(extract)
+        return RESTORED
+
+    monkeypatch.setattr(cli, "restore", restore)
+    args = ["--config", str(config_file), "--date", "2026-12-17"]
+    assert run(monkeypatch, "restore", *args) == 0
+    assert calls == [OK.extract]  # the only extract in config_file
+    assert capsys.readouterr().out == f"{OK.extract}: restored to {RESTORED}\n"
