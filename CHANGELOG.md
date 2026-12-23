@@ -7,6 +7,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - History (`history.enabled`): the diffs applied are kept with a base copy of each extract, and `geosync restore` (or `geosync.restore`) rebuilds a past version by sequence or by date. With `history.keep_days`, a new chain starts every `keep_days` days and the chain before the previous one is deleted.
+- `geosync restore` uses the only extract of the configuration when `--extract` is left out.
+
+### Changed
+
+- The log lines about applying diffs name the PBF file, e.g. `sud-latest.osm.pbf`, instead of the extract.
+- The `history` section of the configuration is now read; `update.replication_dir` is gone from the template, since the diffs are kept in `{zone}-diffs/`.
 
 ## [0.1.1] - 2026-12-23
 

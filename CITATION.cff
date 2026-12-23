@@ -6,7 +6,7 @@ authors:
   - family-names: Carolini
     given-names: Umberto Francesco
     email: umbertocarolini4112@gmail.com
-version: 0.1.2
+version: 0.2.0
 license: Apache-2.0
 repository-code: "https://github.com/FrancescoUmberto/Geosync"
 url: "https://francescoumberto.github.io/Geosync/"
