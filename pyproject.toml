@@ -1,6 +1,6 @@
 [project]
 name = "geosync"
-version = "0.2.0"
+version = "0.3.0"
 description = "Keep Geofabrik OpenStreetMap extracts up to date with diffs, and serve one through a local Overpass API"
 readme = "README.md"
 license = "Apache-2.0"

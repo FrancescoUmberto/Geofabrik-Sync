@@ -2,6 +2,19 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- `geosync extract` (or `geosync.extract`) cuts a bounding box out of any OSM file, with no configuration.
+- If osmium-tool is installed, it selects the area for `geosync extract` and for the Overpass BZ2 with `overpass.bbox`: on `europe/italy/sud`, 3 seconds instead of about 2.5 minutes.
+- `geosync serve FILE` (or `geosync.serve`) runs Overpass on any OSM file, such as a restored version, optionally on an area; `update` leaves that instance alone while it runs.
+- `geosync stop` (or `geosync.stop_overpass`) stops Overpass, whoever started it.
+
+### Changed
+
+- `update` with `overpass.enabled: false` no longer stops an instance started by `geosync serve`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
@@ -30,6 +43,7 @@ First release.
 - Optional local Overpass API (`pip install 'geosync[overpass]'`), served in Docker from one extract, optionally cut to a bounding box, and rebuilt whenever the extract changes.
 - YAML configuration, progress bars for downloads and conversions, typed public API (`py.typed`).
 
+[0.3.0]: https://github.com/FrancescoUmberto/Geosync/releases/tag/v0.3.0
 [0.2.0]: https://github.com/FrancescoUmberto/Geosync/releases/tag/v0.2.0
 [0.1.1]: https://github.com/FrancescoUmberto/Geosync/releases/tag/v0.1.1
 [0.1.0]: https://github.com/FrancescoUmberto/Geosync/releases/tag/v0.1.0
