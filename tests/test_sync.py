@@ -14,7 +14,7 @@ from geosync.config import Config, HistoryConfig, OverpassConfig, RecoveryConfig
 from geosync.geofabrik.updater import UpdateError
 from geosync.log import Logger, LogLevel
 from geosync.overpass import overpass
-from geosync.state import BBox, Context, ReplicationState
+from geosync.state import BZ2, BBox, Context, ReplicationState
 from geosync.sync import Action, Result
 from tests.test_state import POSITION, write_pbf
 
@@ -68,16 +68,18 @@ class FakeGeofabrik:
         self._write(ctx)
         return remote
 
-    def update_overpass(self, ctx: Context, config: OverpassConfig) -> bool:
-        self.calls.append(f"overpass {ctx.zone} from {ctx.bz2.path.name}")
+    def update_overpass(self, bz2: BZ2, config: OverpassConfig) -> bool:
+        zone = bz2.path.name.split("-")[0]
+        self.calls.append(f"overpass {zone} from {bz2.path.name}")
         if self.overpass_error:
             raise self.overpass_error
         return True
 
-    def needs_rebuild(self, ctx: Context) -> bool:
+    def needs_rebuild(self, bz2: BZ2) -> bool:
         return self.overpass_outdated
 
-    def stop_overpass(self) -> bool:
+    def stop_overpass(self, keep_served: bool = False) -> bool:
+        assert keep_served  # update never stops an instance of geosync serve
         self.overpass_stops += 1
         return True
 

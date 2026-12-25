@@ -62,3 +62,5 @@ from geosync import Config, restore
 config = Config.load_config("config.yaml")
 path = restore(config, "europe/italy/sud", date(2026, 11, 1))
 ```
+
+To query a restored version with Overpass, serve it: `geosync serve data/sud-rec-4065.osm.pbf` (see {doc}`overpass`).

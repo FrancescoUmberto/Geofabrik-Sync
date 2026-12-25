@@ -9,6 +9,19 @@
 .. autoclass:: geosync.Action
 ```
 
+## Areas
+
+```{eval-rst}
+.. autofunction:: geosync.extract
+```
+
+## Overpass
+
+```{eval-rst}
+.. autofunction:: geosync.serve
+.. autofunction:: geosync.stop_overpass
+```
+
 ## History
 
 ```{eval-rst}

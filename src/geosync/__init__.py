@@ -7,7 +7,9 @@ from .config import (
     OverpassConfig,
     RecoveryConfig,
 )
+from .extract import extract
 from .history import HistoryError, restore
+from .serve import serve, stop_overpass
 from .state import BBox, ReplicationState
 from .sync import Action, Result, check, update
 
@@ -23,6 +25,9 @@ __all__ = [
     "ReplicationState",
     "Result",
     "check",
+    "extract",
     "restore",
+    "serve",
+    "stop_overpass",
     "update",
 ]

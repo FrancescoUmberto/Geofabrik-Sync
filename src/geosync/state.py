@@ -1,5 +1,7 @@
 import os
-from collections.abc import Iterator
+import shutil
+import subprocess
+from collections.abc import Iterator, Sequence
 from dataclasses import astuple, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -115,6 +117,15 @@ class BBox:
         )
 
 
+def as_bbox(value: "BBox | Sequence[float]") -> BBox:
+    """A ``BBox``, from itself or from ``[min_lon, min_lat, max_lon, max_lat]``."""
+    if isinstance(value, BBox):
+        return value
+    if len(value) != 4:
+        raise ValueError(f"Invalid bbox: {list(value)}; expected 4 numbers")
+    return BBox(*value)
+
+
 def _read(pbf: PBF, label: str) -> Iterator[OSMEntity]:
     """
     Yield the objects of ``pbf`` while counting them in the terminal, with their
@@ -203,15 +214,49 @@ class BZ2:
         :raises RuntimeError: if osmium cannot read the PBF (e.g. corrupted).
         """
         log.info("Converting %s to %s", pbf.path.name, self.path.name)
-        with TemporaryDirectory(dir=self.path.parent) as tmp:
-            new = Path(tmp) / self.path.name
-            selected = _select_bbox(pbf, self.bbox) if self.bbox else None
+        write_area(pbf.path, self.path, self.bbox)
+        log.info("Converted %s", self.path.name)
+
+
+def write_area(source: Path, target: Path, bbox: BBox | None) -> None:
+    """
+    Write ``source``, or only the area ``bbox`` of it, to ``target``, in the format
+    of its extension. ``target`` appears only when complete, without a replication
+    header.
+
+    With a bbox, osmium-tool (the ``osmium`` command) selects the area if it is
+    installed, about 50 times faster; otherwise ``_select_bbox`` does, in Python.
+    osmium-tool also keeps the relations that contain selected relations.
+
+    :raises RuntimeError: if ``source`` cannot be read.
+    """
+    tool = shutil.which("osmium") if bbox else None
+    with TemporaryDirectory(dir=target.parent) as tmp:
+        new = Path(tmp) / target.name
+        if bbox and tool:
+            _osmium_extract(tool, source, new, bbox)
+        else:
+            if bbox:
+                log.info("osmium-tool not found: selecting the area in Python, slower")
+            selected = _select_bbox(PBF(source), bbox) if bbox else None
             with osmium.SimpleWriter(str(new)) as writer:
-                for obj in _read(pbf, new.name):
+                for obj in _read(PBF(source), new.name):
                     if selected is None or obj.id in selected[obj.type_str()]:
                         writer.add(obj)
-            os.replace(new, self.path)
-        log.info("Converted %s", self.path.name)
+        os.replace(new, target)
+
+
+def _osmium_extract(tool: str, source: Path, target: Path, bbox: BBox) -> None:
+    box = ",".join(str(value) for value in astuple(bbox))
+    command = [tool, "extract", "--strategy", "complete_ways", "--bbox", box]
+    log.debug("Running %s", " ".join([*command, str(source)]))
+    done = subprocess.run(
+        [*command, "--output", str(target), str(source)],
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"osmium extract failed: {done.stderr.strip()}")
 
 
 class Context:

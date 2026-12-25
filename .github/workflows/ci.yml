@@ -18,6 +18,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      - name: Install osmium-tool  # so that both ways of extracting are tested
+        run: sudo apt-get update && sudo apt-get install -y osmium-tool
+
       - name: Format
         run: uv run ruff format --check .
 

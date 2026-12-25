@@ -4,6 +4,7 @@
 
 - Python 3.12 or later.
 - [Docker](https://docs.docker.com/get-docker/), only to run Overpass.
+- Optional: [osmium-tool](https://osmcode.org/osmium-tool/), which makes cutting an area much faster (see {doc}`extract`).
 
 ## Installation
 

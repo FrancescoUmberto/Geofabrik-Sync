@@ -14,6 +14,7 @@ from geosync.history import HistoryError
 from geosync.log import Logger, LogLevel
 from geosync.state import ReplicationState
 from geosync.sync import Action, Result
+from tests.test_state import BBOX, ids, write_area
 
 log = Logger(__name__, level=LogLevel.DEBUG)
 
@@ -103,6 +104,10 @@ def test_prints_one_line_per_extract(
         (["update", "--config", "."], "Is a directory"),
         (["update", "--config", "invalid.yaml"], "at least one extract"),
         (["restore", "--config", "x.yaml", "--extract", "e"], "--sequence --date"),
+        (["extract", "x.osm.pbf"], "required: --bbox"),
+        (["extract", "x.osm.pbf", "--bbox", "12,41,13"], "expected 4 numbers"),
+        (["extract", "x.osm.pbf", "--bbox", "13,41,12,42"], "Invalid bbox"),
+        (["extract", "x.osm.pbf", "--bbox", "a,b,c,d"], "could not convert"),
         (
             ["restore", "--config", "two.yaml", "--sequence", "1"],
             "--extract is required: europe/italy/centro, europe/italy/sud",
@@ -207,3 +212,71 @@ def test_restore_the_only_extract_without_naming_it(
     assert run(monkeypatch, "restore", *args) == 0
     assert calls == [OK.extract]  # the only extract in config_file
     assert capsys.readouterr().out == f"{OK.extract}: restored to {RESTORED}\n"
+
+
+# --- extract ---------------------------------------------------------------------
+
+
+def test_extract_needs_no_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "centro-latest.osm.pbf"
+    write_area(source)
+    assert run(monkeypatch, "extract", str(source), "--bbox", "12,41,13,42") == 0
+    target = tmp_path / "centro-latest_12_41_13_42.osm.pbf"
+    assert capsys.readouterr().out == f"{source}: extracted to {target}\n"
+    assert ids(target) == ["n1", "n2", "w10", "r20", "r22"]
+
+
+def test_extract_of_a_missing_file_exits_with_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "missing.osm.pbf"
+    assert run(monkeypatch, "extract", str(source), "--bbox", "12,41,13,42") == 1
+    assert capsys.readouterr().out.startswith(f"{source}: failed (No such file")
+
+
+# --- serve and stop --------------------------------------------------------------
+
+
+def test_serve(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = []
+
+    def serve(source: Path, bbox: object, port: int) -> Path:
+        calls.append((source, bbox, port))
+        return source
+
+    monkeypatch.setattr(cli, "serve", serve)
+    args = ["serve", "rec.osm.pbf", "--bbox", "12,41,13,42", "--port", "8080"]
+    assert run(monkeypatch, *args) == 0
+    assert calls == [(Path("rec.osm.pbf"), BBOX, 8080)]
+    out = capsys.readouterr().out
+    assert out == "rec.osm.pbf: Overpass on http://localhost:8080/api/interpreter\n"
+
+
+def test_serve_failure_exits_with_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def serve(source: Path, bbox: object, port: int) -> Path:
+        raise RuntimeError("Docker is not running")
+
+    monkeypatch.setattr(cli, "serve", serve)
+    assert run(monkeypatch, "serve", "rec.osm.pbf") == 1
+    assert capsys.readouterr().out == "rec.osm.pbf: failed (Docker is not running)\n"
+
+
+@pytest.mark.parametrize(
+    ("running", "message"),
+    [(True, "Overpass stopped"), (False, "Overpass was not running")],
+)
+def test_stop(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    running: bool,
+    message: str,
+) -> None:
+    monkeypatch.setattr(cli, "stop_overpass", lambda: running)
+    assert run(monkeypatch, "stop") == 0
+    assert capsys.readouterr().out == f"{message}\n"

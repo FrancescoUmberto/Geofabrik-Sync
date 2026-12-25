@@ -45,13 +45,13 @@ def check(config: Config) -> list[Result]:
 def update(config: Config) -> list[Result]:
     """
     Update every extract. One that fails does not stop the others. If Overpass is
-    disabled, it is stopped.
+    disabled, it is stopped, unless ``geosync serve`` started it.
     """
     results = [_sync(extract, config, dry_run=False) for extract in config.extracts]
     if not config.overpass.enabled and overpass_installed():
         from .overpass import overpass  # only with the overpass extra
 
-        overpass.stop_overpass()
+        overpass.stop_overpass(keep_served=True)
     return results
 
 
@@ -104,12 +104,12 @@ def _overpass(ctx: Context, config: OverpassConfig, dry_run: bool) -> None:
     if dry_run:
         if ctx.bz2.outdated(ctx.pbf):
             log.info("%s: would convert to BZ2 and rebuild Overpass", ctx.extract)
-        elif overpass.needs_rebuild(ctx):
+        elif overpass.needs_rebuild(ctx.bz2):
             log.info("%s: would rebuild Overpass", ctx.extract)
         return
     if ctx.bz2.outdated(ctx.pbf):
         ctx.bz2.convert_from(ctx.pbf)
-    overpass.update_overpass(ctx, config)
+    overpass.update_overpass(ctx.bz2, config)
 
 
 def _local_state(ctx: Context, recovery: RecoveryConfig) -> ReplicationState | None:

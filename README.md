@@ -17,11 +17,13 @@ It works as a command line tool and as a Python library. Each run brings every c
 - **Recovery.** A corrupted file, a missing diff or an extract too far behind lead to a full download.
 - **Overpass.** One extract, optionally cut to a bounding box, can be served by the [`wiktorn/overpass-api`](https://github.com/wiktorn/Overpass-API) Docker image, rebuilt whenever the extract changes.
 - **History.** Optionally, the diffs are kept with a base copy, so any version of the last days can be restored.
+- **Areas.** `geosync extract` cuts a bounding box out of any OSM file.
 
 ## Requirements
 
 - Python 3.12 or later.
 - [Docker](https://docs.docker.com/get-docker/), only to run Overpass.
+- Optional: [osmium-tool](https://osmcode.org/osmium-tool/), which makes cutting an area much faster.
 
 ## Installation
 
@@ -129,6 +131,8 @@ Overpass is not updated with diffs: it is rebuilt from the BZ2. During a rebuild
 
 A bbox therefore makes rebuilds much cheaper; with a whole region, a weekly update is more sensible than a daily one.
 
+`geosync serve FILE [--bbox ...] [--port ...]` runs Overpass on any OSM file instead, with no configuration, for example a version rebuilt by `geosync restore`. There is a single instance: `serve` takes it over, and `update` leaves it alone while it runs. `geosync stop` stops Overpass whoever started it; after that, `update` takes it back if it is enabled.
+
 A query, once Overpass is running (Overpass wants the bbox as south, west, north, east):
 
 ```bash
@@ -148,9 +152,19 @@ geosync restore --config config.yaml --extract europe/italy/sud --date 2026-11-0
 geosync restore --config config.yaml --extract europe/italy/sud --sequence 4065
 ```
 
-The result is `{zone}-rec-{seq}.osm.pbf`; `--date` means the last version published by the end of that day, in UTC. `--extract` can be left out when the configuration has a single extract. Restoring uses only the files on disk.
+The result is `{zone}-rec-{seq}.osm.pbf`, which `geosync serve` can serve with Overpass; `--date` means the last version published by the end of that day, in UTC. `--extract` can be left out when the configuration has a single extract. Restoring uses only the files on disk.
 
 With `keep_days: 30`, a new base starts a new chain every 30 days, and the chain before the previous one is deleted: the last 30 days, and at most 59, are always restorable. A full download also starts a new chain. See the [documentation](https://francescoumberto.github.io/Geosync/history.html) for details.
+
+## Extracting an area
+
+`geosync extract` cuts an area out of any OSM file, with no configuration:
+
+```bash
+geosync extract data/sud-latest.osm.pbf --bbox 16.85,41.11,16.88,41.13 --output bari.osm.pbf
+```
+
+`--bbox` is `min_lon,min_lat,max_lon,max_lat`; the extension of `--output` sets the format (`.osm.pbf`, `.osm.bz2`, `.osm`), and without it the file goes next to the source, named after the box. Ways crossing the border stay whole. The replication header is not kept, since the region's diffs do not apply to an area. If [osmium-tool](https://osmcode.org/osmium-tool/) is installed it does the selection, much faster: 3 seconds instead of about 2.5 minutes on `europe/italy/sud`. From Python: `geosync.extract(source, bbox, target=None)`.
 
 ## Scheduling
 

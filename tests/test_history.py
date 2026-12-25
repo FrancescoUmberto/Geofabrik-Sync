@@ -208,7 +208,9 @@ def test_enabling_history_keeps_the_first_diffs_restorable(
     ctx.pbf.path.parent.mkdir()
     write_pbf(ctx.pbf.path, 1, "2026-12-01T00:00:00Z")
     monkeypatch.setattr(sync, "fetch_remote_state", lambda ctx: REMOTE)
-    monkeypatch.setattr("geosync.overpass.overpass.stop_overpass", lambda: False)
+    monkeypatch.setattr(
+        "geosync.overpass.overpass.stop_overpass", lambda keep_served=False: False
+    )
 
     [result] = sync.update(config)
     assert result.action is Action.APPLY_DIFFS
